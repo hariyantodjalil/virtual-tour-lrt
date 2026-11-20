@@ -5,15 +5,17 @@ pipeline {
         }
     }
 
+    options {
+        skipDefaultCheckout()
+        disableConcurrentBuilds()
+    }
+
     environment {
         APP_NAME        = 'lrt-virtualtour'
         ENV             = 'Development'
-        VER             = 'alpha'
         APP_SERVER      = '192.168.64.12'
         CONT_PORT       = '5011'
         SSH_USER        = 'devops-lrt'
-        GIT_URL         = 'https://gitdev.kai.id/lrt-app/lrt-virtualtour.git'
-        GIT_BRANCH      = 'dev-jenkins'
         HARBOR_REGISTRY = 'hub.kai.id/lrt'
         DEPLOY_PATH     = "/opt/${APP_NAME}"
         COMPOSE_FILE    = 'docker-compose.dev.yml'
@@ -24,25 +26,31 @@ pipeline {
     stages {
         stage('Checkout Git') {
             steps {
-                git branch: "${GIT_BRANCH}",
-                    credentialsId: 'devops-lrt-gitlab',
-                    url: "${GIT_URL}"
+                checkout scm
 
                 script {
-                    def tagDescription = sh(
-                        script: "git tag -l '${VER}*' | sort -V | tail -n 1",
+                    def alphaTag = ~/^alpha[.][0-9]+[.][0-9]+[.][0-9]+$/
+                    def eventRef = (env.gitlabBranch ?: env.gitlabSourceBranch ?: '').replaceFirst('^refs/tags/', '')
+                    env.TAG = (eventRef ==~ alphaTag) ? eventRef : sh(
+                        script: '''git tag --list 'alpha.*' --sort=-version:refname |
+                            grep -E '^alpha[.][0-9]+[.][0-9]+[.][0-9]+$' | head -n 1''',
                         returnStdout: true
                     ).trim()
-
-                    if (tagDescription) {
-                        def trimmedTag = tagDescription =~ /([^-]+)/
-                        env.TAG = trimmedTag[0][0]
-                    } else {
-                        env.TAG = "${VER}.${env.BUILD_NUMBER}"
+                    if (!(env.TAG ==~ alphaTag)) {
+                        error('Tidak ada tag alpha yang valid untuk deployment DEV.')
                     }
-
-                    echo "TAG: ${env.TAG}"
                 }
+
+                sh '''
+                    set -eu
+                    commit=$(git rev-parse --verify "refs/tags/$TAG^{commit}")
+                    if ! git merge-base --is-ancestor "$commit" refs/remotes/origin/dev; then
+                        echo "Tag $TAG harus menunjuk ke commit di branch dev." >&2
+                        exit 1
+                    fi
+                    git checkout --detach "$commit"
+                    echo "Building $TAG from $(git rev-parse HEAD)"
+                '''
             }
         }
 
@@ -79,9 +87,15 @@ pipeline {
                         cp /var/filebrowser/root/${ENV}/${APP_NAME}/.env ${WORKSPACE}/
                         sed -i 's/\\r\$//' ${WORKSPACE}/.env
                         sudo chmod 777 -R ${WORKSPACE}
-                        sudo docker builder prune -f || true
-                        sudo docker build --pull -t ${HARBOR_REGISTRY}/${APP_NAME}:${TAG} .
                     """
+                    sh '''
+                        set -eu
+                        builder="${APP_NAME}-dev-${BUILD_NUMBER}"
+                        sudo docker buildx create --name "$builder" --driver docker-container
+                        trap 'sudo docker buildx rm "$builder" || true' EXIT
+                        sudo docker buildx build --builder "$builder" --pull --load \
+                            -t "$HARBOR_REGISTRY/$APP_NAME:$TAG" .
+                    '''
                     withCredentials([usernamePassword(
                         credentialsId: 'harbor-creds',
                         usernameVariable: 'USERNAME_HARBOR',
