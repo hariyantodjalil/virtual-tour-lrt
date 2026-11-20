@@ -11,15 +11,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import GoogleSignInButton from "@/components/auth/GoogleSignInButton";
 import { announceAuthLogin } from "@/lib/auth-client";
-
-function sanitizeRedirect(raw: string | null): string | null {
-  if (!raw) return null;
-  if (!raw.startsWith("/") || raw.startsWith("//") || raw.startsWith("/\\")) {
-    return null;
-  }
-  if (/[\u0000-\u001f]/.test(raw)) return null;
-  return raw;
-}
+import { sanitizeAuthRedirect } from "@/lib/auth-redirect";
 
 const inputClass =
   "h-10 rounded-lg border-slate-300 bg-white text-slate-900 placeholder:text-slate-400 hover:border-slate-400 focus-visible:border-[#E31E2D] focus-visible:ring-[#E31E2D]/15";
@@ -29,7 +21,7 @@ export default function LoginForm() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const initialMode = searchParams.get("mode") === "register" ? "register" : "login";
-  const safeRedirect = sanitizeRedirect(searchParams.get("redirect"));
+  const safeRedirect = sanitizeAuthRedirect(searchParams.get("redirect"));
   const hasPendingFavorite = Boolean(safeRedirect?.includes("pendingFavorite="));
 
   const [mode, setMode] = useState<"login" | "register">(initialMode);
@@ -47,7 +39,7 @@ export default function LoginForm() {
   function goAfterAuth(role: string | undefined, serverTarget?: string | null) {
     const target =
       safeRedirect ||
-      sanitizeRedirect(serverTarget ?? null) ||
+      sanitizeAuthRedirect(serverTarget) ||
       (role === "MITRA" ? "/partner" : "/cms/dashboard");
     router.push(target);
     router.refresh();

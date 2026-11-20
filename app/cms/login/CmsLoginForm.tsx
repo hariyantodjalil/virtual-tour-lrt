@@ -7,6 +7,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import GoogleSignInButton from "@/components/auth/GoogleSignInButton";
+import { sanitizeAuthRedirect } from "@/lib/auth-redirect";
 
 export default function CmsLoginForm() {
   const router = useRouter();
@@ -17,6 +18,14 @@ export default function CmsLoginForm() {
   const [loading, setLoading] = useState(false);
 
   const isExpired = searchParams.get("reason") === "expired";
+
+  function goToCms(serverTarget?: string | null) {
+    const target =
+      sanitizeAuthRedirect(searchParams.get("redirect")) ||
+      sanitizeAuthRedirect(serverTarget) ||
+      "/cms/dashboard";
+    router.push(target);
+  }
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -42,8 +51,7 @@ export default function CmsLoginForm() {
       return;
     }
 
-    const redirect = searchParams.get("redirect") || data.redirectTo || "/cms/dashboard";
-    router.push(redirect);
+    goToCms(data.redirectTo);
   }
 
   return (
@@ -106,8 +114,7 @@ export default function CmsLoginForm() {
                 router.push("/partner");
                 return;
               }
-              const target = searchParams.get("redirect") || redirect || "/cms/dashboard";
-              router.push(target);
+              goToCms(redirect);
             }}
             onError={(err) => setError(err)}
             disabled={loading}
