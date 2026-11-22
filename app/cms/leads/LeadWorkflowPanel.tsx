@@ -106,9 +106,19 @@ export default function LeadWorkflowPanel({ lead, saving, canManage, onSave, onR
   const completedCount = active
     ? totalSteps
     : Math.max(0, Math.min((currentStep?.stepOrder ?? 1) - 1, totalSteps));
-  const [selectedOrder, setSelectedOrder] = useState(
-    () => currentStep?.stepOrder ?? steps[0]?.stepOrder ?? 1
-  );
+  // Pilihan tahap disimpan bersama identitas alur, lalu diselaraskan saat render
+  // (pola adjust-state-during-render) agar tidak memanggil setState di dalam effect.
+  const workflowKey = `${lead.id}:${lead.workflowVersion?.id ?? "none"}`;
+  const pointerStepOrder = currentStep?.stepOrder ?? steps[0]?.stepOrder ?? 1;
+  const [orderedSelection, setOrderedSelection] = useState({ key: workflowKey, order: pointerStepOrder });
+  if (orderedSelection.key !== workflowKey) {
+    setOrderedSelection({ key: workflowKey, order: pointerStepOrder });
+  }
+  // Tahap di atas tahap berjalan terkunci, jadi batas atas diturunkan saat render.
+  const selectableCeiling = active ? totalSteps : pointerStepOrder;
+  const selectedOrder = Math.min(orderedSelection.order, selectableCeiling);
+  const setSelectedOrder = (next: number) =>
+    setOrderedSelection({ key: workflowKey, order: Number(next) });
   const [view, setView] = useState<View>("stages");
   // Keep only local edits. Server refreshes update clean fields without discarding other drafts.
   const [changes, setChanges] = useState<Partial<Draft>>({});
@@ -171,40 +181,47 @@ export default function LeadWorkflowPanel({ lead, saving, canManage, onSave, onR
     return matching?.notes?.trim() || null;
   }, [lead.stepLogs, selectedStep]);
 
-  const [partnerMessage, setPartnerMessage] = useState(
-    () => selectedStep?.publicMessage || selectedStep?.description || ""
-  );
+  const stageMessageKey = `${selectedOrder}|${latestPartnerNote ?? ""}|${selectedStep?.publicMessage ?? ""}|${selectedStep?.description ?? ""}`;
+  const defaultPartnerMessage =
+    latestPartnerNote || selectedStep?.publicMessage || selectedStep?.description || "";
+  // Editan pengguna disimpan per tahap; saat tahap berganti, nilai kembali ke teks standar
+  // tanpa perlu memanggil setState di dalam effect.
+  const [partnerMessageDraft, setPartnerMessageDraft] = useState<{ key: string; value: string } | null>(null);
+  const partnerMessage =
+    partnerMessageDraft && partnerMessageDraft.key === stageMessageKey
+      ? partnerMessageDraft.value
+      : defaultPartnerMessage;
+  const setPartnerMessage = (value: string) =>
+    setPartnerMessageDraft({ key: stageMessageKey, value });
+
+  // Deep link "#site-visit": pilih tahap kunjungan sekali per alur, lalu gulir ke kartunya.
+  // Penyimpanan state dilakukan saat render (lihat selectedOrder di atas); effect hanya
+  // menyentuh sistem eksternal (URL hash & scroll), bukan state React.
+  const [handledSiteVisitLink, setHandledSiteVisitLink] = useState<string | null>(null);
+  const siteVisitLinkKey = `${lead.id}:${lead.workflowVersion?.id ?? "none"}`;
+  if (
+    handledSiteVisitLink !== siteVisitLinkKey &&
+    typeof window !== "undefined" &&
+    window.location.hash === "#site-visit"
+  ) {
+    const visitStep = inquirySiteVisitStep(steps);
+    setHandledSiteVisitLink(siteVisitLinkKey);
+    setView("stages");
+    if (visitStep) setSelectedOrder(visitStep.stepOrder);
+  }
 
   useEffect(() => {
-    setPartnerMessage(
-      latestPartnerNote || selectedStep?.publicMessage || selectedStep?.description || ""
-    );
-  }, [selectedOrder, selectedStep?.publicMessage, selectedStep?.description, latestPartnerNote, lead.id, lead.workflowVersion?.id]);
-
-  useEffect(() => {
-    const nextOrder = currentStep?.stepOrder ?? steps[0]?.stepOrder ?? 1;
-    setSelectedOrder(nextOrder);
-  }, [lead.workflowVersion?.id, lead.currentStepOrder]); // eslint-disable-line react-hooks/exhaustive-deps -- hanya reset saat alur/pointer berubah
-
-  useEffect(() => {
-    if (active) return;
-    const cap = currentStep?.stepOrder ?? steps[0]?.stepOrder ?? 1;
-    setSelectedOrder((order) => Math.min(order, cap));
-  }, [active, currentStep?.stepOrder, steps]);
-
-  useEffect(() => {
+    if (handledSiteVisitLink !== siteVisitLinkKey) return;
     if (typeof window === "undefined") return;
     if (window.location.hash !== "#site-visit") return;
-    setView("stages");
-    const visitStep = inquirySiteVisitStep(steps);
-    if (visitStep) setSelectedOrder(visitStep.stepOrder);
-    requestAnimationFrame(() => {
+    const frame = requestAnimationFrame(() => {
       document.getElementById("site-visit")?.scrollIntoView({
         behavior: "smooth",
         block: "start",
       });
     });
-  }, [lead.id, steps]);
+    return () => cancelAnimationFrame(frame);
+  }, [handledSiteVisitLink, siteVisitLinkKey]);
 
   useEffect(() => {
     if (!canManage) return;

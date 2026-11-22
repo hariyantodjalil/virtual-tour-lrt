@@ -235,9 +235,9 @@ export default function LeadsClient({
 
   const reminders = leads
     .flatMap((lead) => {
-      if (!["COMMERCIAL_OPERATION", "CLOSED_WON"].includes(lead.status)) return [];
-      const reminder = leaseExpiryReminder(lead.leaseEndAt);
-      return reminder ? [{ lead, reminder }] : [];
+    if (!["COMMERCIAL_OPERATION", "CLOSED_WON"].includes(lead.status)) return [];
+    const reminder = leaseExpiryReminder(lead.leaseEndAt);
+    return reminder ? [{ lead, reminder }] : [];
     })
     .sort((a, b) => a.reminder.remainingDays - b.reminder.remainingDays);
 

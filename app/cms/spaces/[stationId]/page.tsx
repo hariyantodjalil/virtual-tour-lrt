@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useParams } from "next/navigation";
 import Image from "next/image";
 import Link from "next/link";
@@ -15,7 +15,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { useConfirmDialog } from "@/components/ui/confirm-dialog";
 import CmsMediaSearch from "@/components/cms/CmsMediaSearch";
-import { ArrowLeft, ImageIcon, Pencil, Plus, Trash2, Upload, X } from "lucide-react";
+import { ArrowLeft, ImageIcon, Loader2, Pencil, Plus, Trash2, Upload, X } from "lucide-react";
 import { FACILITY_ICONS, isFacilityIconId, type FacilityIconId } from "@/lib/facility-icons";
 import { compressImageClient } from "@/lib/client-image-compression";
 import {
@@ -169,12 +169,102 @@ async function readSaveError(res: Response): Promise<string> {
   }
 }
 
+const PREFERRED_USES_MAX = 12;
+
+function PreferredUsesTagInput({
+  values,
+  onChange,
+}: {
+  values: string[];
+  onChange: (next: string[]) => void;
+}) {
+  const [draft, setDraft] = useState("");
+
+  function commitTokens(raw: string) {
+    const tokens = raw
+      .split(/[,;\n]+/)
+      .map((item) => item.trim())
+      .filter(Boolean);
+    if (tokens.length === 0) return;
+    const merged = [...values];
+    for (const token of tokens) {
+      if (merged.length >= PREFERRED_USES_MAX) break;
+      const exists = merged.some((item) => item.toLowerCase() === token.toLowerCase());
+      if (!exists) merged.push(token.slice(0, 64));
+    }
+    onChange(merged);
+    setDraft("");
+  }
+
+  function removeAt(index: number) {
+    onChange(values.filter((_, i) => i !== index));
+  }
+
+  return (
+    <div className="rounded-md border border-[var(--work-line)] bg-[var(--work-subtle)] px-2.5 py-2 focus-within:ring-2 focus-within:ring-[var(--work-accent)]/30">
+      <div className="flex flex-wrap items-center gap-1.5">
+        {values.map((use, index) => (
+          <span
+            key={`${use}-${index}`}
+            className="inline-flex max-w-full items-center gap-1 rounded-full border border-[var(--work-line)] bg-[var(--work-surface)] px-2.5 py-0.5 text-xs font-medium text-[var(--work-text)]"
+          >
+            <span className="truncate">{use}</span>
+            <button
+              type="button"
+              onClick={() => removeAt(index)}
+              className="rounded-full p-0.5 text-[var(--work-muted)] transition hover:bg-[var(--work-subtle)] hover:text-[var(--work-text)]"
+              aria-label={`Hapus ${use}`}
+            >
+              <X className="size-3" />
+            </button>
+          </span>
+        ))}
+        <Input
+          value={draft}
+          onChange={(e) => {
+            const next = e.target.value;
+            if (/[,;\n]/.test(next)) {
+              commitTokens(next);
+              return;
+            }
+            setDraft(next);
+          }}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") {
+              if (!draft.trim()) return;
+              e.preventDefault();
+              commitTokens(draft);
+              return;
+            }
+            if (e.key === "Backspace" && !draft && values.length > 0) {
+              e.preventDefault();
+              onChange(values.slice(0, -1));
+            }
+          }}
+          onBlur={() => {
+            if (draft.trim()) commitTokens(draft);
+          }}
+          placeholder={values.length === 0 ? "contoh: F&B, Retail, Services" : "Tambah lagi…"}
+          className="h-7 min-w-[10rem] flex-1 border-0 bg-transparent px-1 shadow-none focus-visible:ring-0"
+          disabled={values.length >= PREFERRED_USES_MAX}
+        />
+      </div>
+      <p className="mt-1.5 text-[11px] text-[var(--work-muted)]">
+        Enter / koma / titik koma untuk menambah tag. Kosong = tampil as-is di modal publik.
+        {values.length > 0 ? ` (${values.length}/${PREFERRED_USES_MAX})` : null}
+      </p>
+    </div>
+  );
+}
+
 export default function CmsSpacesStationPage() {
   const { stationId } = useParams<{ stationId: string }>();
   const [spaces, setSpaces] = useState<Space[]>([]);
   const [tenants, setTenants] = useState<TenantOption[]>([]);
   const [editing, setEditing] = useState<Space | null>(null);
   const [saving, setSaving] = useState(false);
+  const [uploadingPhoto, setUploadingPhoto] = useState(false);
+  const photoInputRef = useRef<HTMLInputElement | null>(null);
   const { confirmDialog, confirmElement } = useConfirmDialog();
   const [message, setMessage] = useState("");
 
@@ -258,28 +348,47 @@ export default function CmsSpacesStationPage() {
       setMessage("Simpan unit terlebih dahulu sebelum upload foto.");
       return;
     }
+    if (uploadingPhoto) return;
 
+    setUploadingPhoto(true);
+    setMessage("");
     try {
-      const file = await compressImageClient(rawFile, { maxWidth: 1600, maxHeight: 1200, quality: 0.85 });
+      const file = await compressImageClient(rawFile, {
+        maxWidth: 1600,
+        maxHeight: 1200,
+        quality: 0.85,
+        mimeType: "image/jpeg",
+      });
       const formData = new FormData();
       formData.append("file", file);
       const res = await cmsFetch(`/api/cms/spaces/${editing.id}`, { method: "POST", body: formData });
-      const data = await res.json();
-      if (res.ok) {
-        setEditing({
-          ...editing,
-          ...data.space,
-          tenantId: editing.tenantId,
-          tenantBrand: editing.tenantBrand,
-          nearbyFacilities: normalizeFacilities(data.space?.nearbyFacilities),
-        });
+      const data = await res.json().catch(() => null);
+      if (res.ok && data?.space) {
+        setEditing((prev) =>
+          prev
+            ? {
+                ...prev,
+                ...data.space,
+                tenantId: prev.tenantId,
+                tenantBrand: prev.tenantBrand,
+                nearbyFacilities: normalizeFacilities(data.space?.nearbyFacilities),
+                preferredUses: Array.isArray(data.space?.preferredUses)
+                  ? data.space.preferredUses.map((value: unknown) => String(value).trim()).filter(Boolean)
+                  : prev.preferredUses,
+              }
+            : prev
+        );
         setMessage("Foto unit berhasil diupload.");
         await load();
       } else {
-        setMessage(data.error ?? "Upload foto gagal.");
+        setMessage(data?.error ?? "Upload foto gagal.");
       }
-    } catch {
-      setMessage("Gagal upload foto unit.");
+    } catch (error) {
+      const detail = error instanceof Error && error.message ? ` (${error.message})` : "";
+      setMessage(`Gagal upload foto unit. Pakai JPEG/PNG/WebP di bawah 10 MB.${detail}`);
+    } finally {
+      setUploadingPhoto(false);
+      if (photoInputRef.current) photoInputRef.current.value = "";
     }
   }
 
@@ -538,21 +647,13 @@ export default function CmsSpacesStationPage() {
                   <Input value={editing.powerSupply ?? ""} onChange={(e) => setEditing({ ...editing, powerSupply: e.target.value })} placeholder="contoh: 2200 VA" className="border-[var(--work-line)] bg-[var(--work-subtle)]" />
                 </Field>
                 <Field label="Preferred Use">
-                  <Input
-                    value={editing.preferredUses.join(", ")}
-                    onChange={(e) =>
-                      setEditing({
-                        ...editing,
-                        preferredUses: e.target.value
-                          .split(",")
-                          .map((value) => value.trim())
-                          .filter(Boolean),
-                      })
+                  <PreferredUsesTagInput
+                    key={editing.id || "new"}
+                    values={editing.preferredUses}
+                    onChange={(preferredUses) =>
+                      setEditing((prev) => (prev ? { ...prev, preferredUses } : prev))
                     }
-                    placeholder="contoh: F&B, Retail, Services"
-                    className="border-[var(--work-line)] bg-[var(--work-subtle)]"
                   />
-                  <p className="mt-1 text-[11px] text-[var(--work-muted)]">Pisahkan dengan koma. Kosong = tampil as-is di modal publik.</p>
                 </Field>
                 <div className="md:col-span-2">
                   <Label>Daftar Fasilitas Terdekat</Label>
@@ -585,20 +686,64 @@ export default function CmsSpacesStationPage() {
                 <Field label="URL Foto/Panorama Unit">
                   <Input value={editing.panoramaUrl ?? ""} onChange={(e) => setEditing({ ...editing, panoramaUrl: e.target.value })} className="border-[var(--work-line)] bg-[var(--work-subtle)]" />
                 </Field>
-                <div className="grid gap-3 rounded-xl border border-[var(--work-line)] bg-[var(--work-surface)] text-[var(--work-text)]/60 p-4 md:col-span-2 md:grid-cols-3">
-                  <label className="flex items-center gap-3 text-sm text-[var(--work-text)]">
-                    <input type="checkbox" checked={editing.waterAccess} onChange={(e) => setEditing({ ...editing, waterAccess: e.target.checked })} />
-                    Air bersih tersedia
-                  </label>
-                  <label className="flex items-center gap-3 text-sm text-[var(--work-text)]">
-                    <input type="checkbox" checked={editing.airConditioning} onChange={(e) => setEditing({ ...editing, airConditioning: e.target.checked })} />
-                    AC tersedia
-                  </label>
-                  <Label className="flex cursor-pointer items-center gap-3 text-sm text-[var(--work-text)]">
-                    <Upload className="h-4 w-4" />
-                    Upload foto unit
-                    <input type="file" accept="image/*" className="hidden" onChange={(e) => e.target.files?.[0] && uploadSpacePhoto(e.target.files[0])} />
-                  </Label>
+                <div className="space-y-3 rounded-xl border border-[var(--work-line)] bg-[var(--work-surface)] p-4 md:col-span-2">
+                  <div className="flex items-center justify-between gap-3">
+                    <p className="text-sm font-medium text-[var(--work-text)]">Foto unit</p>
+                    <p className="text-[11px] text-[var(--work-muted)]">JPEG / PNG / WebP · maks. 10 MB</p>
+                  </div>
+                  {!editing.id ? (
+                    <p className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-sm text-amber-200">
+                      Simpan unit dulu, lalu tombol pilih gambar akan aktif.
+                    </p>
+                  ) : (
+                    <>
+                      {/*
+                        Chrome memblokir file dialog jika <input type="file"> ter-clip
+                        di ancestor overflow (modal scroll). Taruh input fixed 1px di
+                        viewport, lalu buka via click() dari gesture tombol.
+                      */}
+                      <input
+                        ref={photoInputRef}
+                        type="file"
+                        accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp"
+                        tabIndex={-1}
+                        aria-hidden
+                        className="pointer-events-none fixed left-0 top-0 h-px w-px opacity-0"
+                        disabled={uploadingPhoto}
+                        onChange={(e) => {
+                          const file = e.target.files?.[0];
+                          if (file) void uploadSpacePhoto(file);
+                        }}
+                      />
+                      <button
+                        type="button"
+                        disabled={uploadingPhoto}
+                        onClick={() => photoInputRef.current?.click()}
+                        className={`inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-lg border border-dashed px-3 py-2.5 text-sm font-medium transition ${
+                          uploadingPhoto
+                            ? "cursor-not-allowed border-[var(--work-line)] text-[var(--work-muted)] opacity-70"
+                            : "cursor-pointer border-[var(--work-line)] text-[var(--work-text)] hover:border-emerald-500 hover:bg-emerald-500/5 hover:text-emerald-300"
+                        }`}
+                      >
+                        {uploadingPhoto ? <Loader2 className="h-4 w-4 animate-spin" /> : <Upload className="h-4 w-4" />}
+                        {uploadingPhoto ? "Mengupload foto…" : editing.panoramaUrl ? "Ganti foto unit" : "Pilih gambar unit"}
+                      </button>
+                    </>
+                  )}
+                  {editing.panoramaUrl ? (
+                    <div className="relative aspect-[16/10] max-w-sm overflow-hidden rounded-lg border border-[var(--work-line)] bg-[var(--work-subtle)]">
+                      <Image
+                        src={resolvePublicAssetUrl(editing.panoramaUrl)}
+                        alt={editing.name || "Foto unit"}
+                        fill
+                        className="object-cover"
+                        sizes="384px"
+                        unoptimized={shouldUnoptimizeImage(resolvePublicAssetUrl(editing.panoramaUrl))}
+                      />
+                    </div>
+                  ) : (
+                    <p className="text-xs text-[var(--work-muted)]">Belum ada foto. Pilih gambar di atas.</p>
+                  )}
                 </div>
                 <div className="md:col-span-2">
                   <Label>Deskripsi</Label>

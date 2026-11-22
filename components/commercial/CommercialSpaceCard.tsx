@@ -3,8 +3,9 @@
 import { useTourLanguage } from "@/components/tour/TourLanguageProvider";
 import Image from "next/image";
 import Link from "next/link";
+import { useState } from "react";
 import { Heart, MapPin, Train } from "lucide-react";
-import { getStationImage } from "@/lib/station-images";
+import { resolvePublicAssetUrl, shouldUnoptimizeImage } from "@/lib/s3-utils";
 import type { SpaceListing } from "@/app/CommercialSpaceGrid";
 
 const TYPE_META: Record<string, { label: string; className: string }> = {
@@ -37,6 +38,9 @@ type Props = {
 
 export default function CommercialSpaceCard({ space, favorited, onFavorite }: Props) {
   const { t, content, locale } = useTourLanguage();
+  const [failedPhoto, setFailedPhoto] = useState<string>();
+  const source = resolvePublicAssetUrl(space.panoramaUrl?.trim() ?? "");
+  const photo = source && source !== failedPhoto ? source : undefined;
   const occupiedTenant = space.status === "TERISI" ? space.tenantBrand?.trim() : "";
   const statusMeta = STATUS_META[space.status] ?? {
     label: space.status,
@@ -52,16 +56,20 @@ export default function CommercialSpaceCard({ space, favorited, onFavorite }: Pr
       href={`/station/${space.stationSlug}?unit=${space.id}`}
       className="group flex flex-col overflow-hidden rounded-xl bg-white shadow-[0_2px_12px_rgba(16,24,40,0.08)] transition hover:-translate-y-0.5 hover:shadow-[0_10px_24px_rgba(16,24,40,0.14)]"
     >
-      <div className="relative aspect-[16/10] overflow-hidden bg-slate-100">
-        <Image
-          src={getStationImage(space.stationSlug, space.stationOrder)}
-          alt={t("{space} di {station}", { space: content(space.name), station: space.stationName })}
-          fill
-          sizes="(max-width: 640px) 100vw, (max-width: 1024px) 33vw, 20vw"
-          className="object-cover transition duration-500 group-hover:scale-105"
-        />
+      <div className={`relative overflow-hidden ${photo ? "aspect-[16/10] bg-slate-100" : "min-h-9"}`}>
+        {photo && (
+          <Image
+            src={photo}
+            alt={t("{space} di {station}", { space: content(space.name), station: space.stationName })}
+            fill
+            sizes="(max-width: 640px) 100vw, (max-width: 1024px) 33vw, 20vw"
+            unoptimized={shouldUnoptimizeImage(photo)}
+            onError={() => setFailedPhoto(photo)}
+            className="object-cover transition duration-500 group-hover:scale-105"
+          />
+        )}
 
-        <div className="absolute top-2 left-2 flex max-w-[calc(100%-2.5rem)] flex-wrap gap-1">
+        <div className={`flex flex-wrap gap-1 ${photo ? "absolute top-2 left-2 max-w-[calc(100%-2.5rem)]" : "pt-2 pr-10 pl-2"}`}>
           <span
             className={`rounded-full px-2 py-0.5 text-[9px] font-semibold text-white ${statusMeta.className}`}
           >

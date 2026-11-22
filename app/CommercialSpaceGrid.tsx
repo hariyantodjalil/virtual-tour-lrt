@@ -19,6 +19,7 @@ export type SpaceListing = {
   status: string;
   area: number;
   monthlyRent: number | null;
+  panoramaUrl: string | null;
   stationName: string;
   stationSlug: string;
   stationOrder: number;
@@ -121,6 +122,7 @@ export default function CommercialSpaceGrid({
       status: space.status,
       area: space.area,
       monthlyRent: space.monthlyRent,
+      panoramaUrl: space.panoramaUrl,
       stationSlug: space.stationSlug,
       stationName: space.stationName,
     });

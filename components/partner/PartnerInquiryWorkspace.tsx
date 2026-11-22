@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
+import { useMemo, useRef, useState, type RefObject } from "react";
 import * as DialogPrimitive from "@radix-ui/react-dialog";
 import Image from "next/image";
 import Link from "next/link";
@@ -264,12 +264,18 @@ export default function PartnerInquiryWorkspace({
     : Math.max(0, Math.min(currentStepOrder - 1, totalSteps));
 
   const [view, setView] = useState<View>("stages");
-  const [selected, setSelected] = useState(activeIndex);
-  useEffect(() => {
-    setSelected((current) =>
-      isCompleted ? current : Math.min(current, activeIndex)
-    );
-  }, [activeIndex, isCompleted, inquiry.id, inquiry.workflowVersion?.id]);
+  // Pilihan tahap disimpan bersama identitas pengajuan, lalu diselaraskan saat render
+  // (pola adjust-state-during-render) alih-alih memanggil setState di dalam effect.
+  const inquiryKey = `${inquiry.id}:${inquiry.workflowVersion?.id ?? "none"}`;
+  const [selection, setSelection] = useState({ key: inquiryKey, index: activeIndex });
+  if (selection.key !== inquiryKey) {
+    setSelection({ key: inquiryKey, index: activeIndex });
+  }
+  // Tahap yang belum dibuka tidak boleh terpilih; batas atas diturunkan saat render.
+  const selected = isCompleted
+    ? selection.index
+    : Math.min(selection.index, activeIndex);
+  const setSelected = (next: number) => setSelection({ key: inquiryKey, index: next });
   const [historyOpen, setHistoryOpen] = useState(false);
   const [activeLightbox, setActiveLightbox] =
     useState<PartnerMediaAttachment | null>(null);

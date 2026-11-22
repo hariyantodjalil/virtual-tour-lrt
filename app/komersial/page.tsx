@@ -111,6 +111,7 @@ async function getCommercialListings() {
         name: s.name,
         code: s.code,
         type: s.type,
+        panoramaUrl: s.panoramaUrl,
         status: s.status,
         area: s.area,
         monthlyRent: s.monthlyRent,

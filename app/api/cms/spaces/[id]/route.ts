@@ -112,23 +112,38 @@ export async function POST(request: NextRequest, { params }: Params) {
   if ("error" in auth) return NextResponse.json({ error: auth.error }, { status: auth.status });
 
   const { id } = await params;
-  const formData = await request.formData();
-  const file = formData.get("file") as File | null;
-  if (!file) return NextResponse.json({ error: "File wajib diisi" }, { status: 400 });
-
-  const upload = await readValidatedImageUpload(file, MAX_STANDARD_IMAGE_UPLOAD_BYTES);
-  if ("error" in upload) return NextResponse.json({ error: upload.error }, { status: 400 });
-  const originalBuffer = upload.buffer;
-  const result = await processSpacePhoto(originalBuffer);
-
-  const s3Key = generateS3Key("spaces", `${id}.webp`);
-  await uploadToS3(result.buffer, s3Key, "image/webp");
-  const panoramaUrl = `/${s3Key}`;
-
-  const space = await prisma.commercialSpace.update({
+  const existing = await prisma.commercialSpace.findUnique({
     where: { id },
-    data: { panoramaUrl },
+    select: { id: true },
   });
+  if (!existing) {
+    return NextResponse.json({ error: "Unit tidak ditemukan. Simpan unit dulu, lalu upload foto." }, { status: 404 });
+  }
 
-  return NextResponse.json({ message: "Upload berhasil", space });
+  try {
+    const formData = await request.formData();
+    const file = formData.get("file") as File | null;
+    if (!file) return NextResponse.json({ error: "File wajib diisi" }, { status: 400 });
+
+    const upload = await readValidatedImageUpload(file, MAX_STANDARD_IMAGE_UPLOAD_BYTES);
+    if ("error" in upload) return NextResponse.json({ error: upload.error }, { status: 400 });
+
+    const result = await processSpacePhoto(upload.buffer);
+    const s3Key = generateS3Key("spaces", `${id}.webp`);
+    await uploadToS3(result.buffer, s3Key, "image/webp");
+    const panoramaUrl = `/${s3Key}`;
+
+    const space = await prisma.commercialSpace.update({
+      where: { id },
+      data: { panoramaUrl },
+    });
+
+    return NextResponse.json({ message: "Upload berhasil", space });
+  } catch (error) {
+    console.error("[cms/spaces] photo upload failed", error);
+    return NextResponse.json(
+      { error: "Gagal upload foto unit. Coba JPEG/PNG di bawah 10 MB." },
+      { status: 500 }
+    );
+  }
 }

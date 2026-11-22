@@ -99,17 +99,14 @@ export default function LoginForm() {
 
         <Card className="w-full rounded-2xl border-slate-200 bg-white text-[#101828] shadow-sm">
           <CardHeader className="pb-4">
-            <p className="text-xs font-semibold tracking-wide text-[#c41230] uppercase">
-              {t("Ruang Komersial · LRT Jabodebek")}
-            </p>
             <CardTitle className="text-xl font-bold text-[#101828]">
               {mode === "register" ? t("Daftar Akun Mitra") : t("Masuk ke Akun Anda")}
             </CardTitle>
-            <p className="text-sm leading-relaxed text-slate-600">
-              {mode === "register"
-                ? t("Buat akun Mitra untuk menyimpan unit favorit dan memantau pengajuan sewa.")
-                : t("Mitra masuk ke Portal Mitra. Admin dan editor diarahkan ke CMS.")}
-            </p>
+            {mode === "register" && (
+              <p className="text-sm leading-relaxed text-slate-600">
+                {t("Buat akun Mitra untuk menyimpan unit favorit dan memantau pengajuan sewa.")}
+              </p>
+            )}
           </CardHeader>
 
           <CardContent>
