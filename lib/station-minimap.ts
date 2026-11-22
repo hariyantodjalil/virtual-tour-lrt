@@ -6,7 +6,7 @@ import {
   type FloorPlanLayer,
 } from "./station-floorplan";
 
-export type MinimapAsset = { name: string; sourceKey: string; url: string; width: number; height: number };
+export type MinimapAsset = { layerId: string; name: string; sourceKey: string; url: string; width: number; height: number };
 export { FLOORPLAN_PROTOTYPE_BY_SLUG };
 
 export const minimapPoint = z.object({

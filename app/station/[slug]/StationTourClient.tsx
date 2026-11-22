@@ -8,21 +8,13 @@
 "use client";
 
 import { TourLanguageToggle, useTourLanguage } from "@/components/tour/TourLanguageProvider";
-import { useState, useCallback, useEffect, useRef, type ReactNode } from "react";
+import { useState, useCallback, useEffect, useRef } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import {
   ChevronDown,
-  Eye,
-  EyeOff,
-  Grid3X3,
   Home,
-  Info,
-  Map,
-  MapPin,
-  MapPinned,
   TrainFront,
-  X,
 } from "lucide-react";
 import InTourSpacePopup from "@/components/tour/InTourSpacePopup";
 import InTourAdPopup from "@/components/tour/InTourAdPopup";
@@ -34,8 +26,7 @@ import VirtualTourViewer from "@/components/tour/VirtualTourViewer";
 import ContactPersonFab from "@/components/tour/ContactPersonFab";
 import FacilityLegend from "@/components/tour/FacilityLegend";
 import TourLeftPanel from "@/components/tour/TourLeftPanel";
-import TourUnitsPanel from "@/components/tour/TourUnitsPanel";
-import MobileTourPanels, { type MobileTourPanel, type TourUnitListView } from "@/components/tour/MobileTourPanels";
+import ToolButton from "@/components/tour/TourRailButton";
 import { useMobileTour } from "@/lib/use-mobile-tour";
 import FloorPlanMap from "@/components/tour/FloorPlanMap";
 import StationMinimap from "@/components/tour/StationMinimap";
@@ -90,89 +81,34 @@ type Props = {
   spaces: Space[];
   pickerStations: StationPickerItem[];
   editorHref?: string;
+  showSceneBreadcrumb: boolean;
   minimaps: Record<string, StationMinimapData>;
   concourse: { layout: ConcourseLayout | null; prefix: string; slots: ConcourseSlot[] };
   floorplan?: StationFloorplanData | null;
 };
-
-const TYPE_LABELS: Record<string, string> = {
-  KIOS: "Kios",
-  RUKO: "Ruko",
-  ATM: "ATM",
-  VENDING: "Vending",
-  MEDIA_IKLAN: "Iklan",
-  AREA_PROMOSI: "Promosi",
-};
-
-function ToolButton({
-  active,
-  onClick,
-  title,
-  label,
-  badge,
-  children,
-  delayMs = 0,
-  hero = false,
-}: {
-  active: boolean;
-  onClick: () => void;
-  title: string;
-  label: string;
-  badge?: number;
-  children: ReactNode;
-  delayMs?: number;
-  hero?: boolean;
-}) {
-  return (
-    <div
-      className="tour-rail-pop pointer-events-auto group relative flex items-center justify-start"
-      style={{ animationDelay: `${delayMs}ms` }}
-    >
-      <button
-        type="button"
-        onClick={onClick}
-        title={title}
-        aria-label={title}
-        aria-pressed={active}
-        className={`tour-tool-btn pointer-events-auto relative ${hero ? "tour-tool-btn--hero" : ""} ${active ? "tour-tool-btn--active" : ""}`}
-      >
-        {children}
-        {badge != null && badge > 0 && (
-          <span className="absolute -right-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-white px-1 font-display text-[9px] font-bold text-[#E31E2D]">
-            {badge}
-          </span>
-        )}
-      </button>
-      <span className="tour-chrome-pill pointer-events-none ml-2 hidden -translate-x-1 rounded-full px-2.5 py-1 font-display text-[10px] font-semibold uppercase tracking-[0.14em] text-ink/80 opacity-0 transition-all duration-300 group-hover:translate-x-0 group-hover:opacity-100 sm:block [@media(max-height:480px)]:hidden">
-        {label}
-      </span>
-    </div>
-  );
-}
 
 export default function StationTourClient({
   stationInfo,
   spaces,
   pickerStations,
   editorHref,
+  showSceneBreadcrumb,
   minimaps,
   concourse,
   floorplan = null,
 }: Props) {
-  const { t, content } = useTourLanguage();
+  const { t } = useTourLanguage();
   const isMobile = useMobileTour();
-  const [mapOpen, setMapOpen] = useState(false);
   const [minimapOpen, setMinimapOpen] = useState(false);
   const minimapRef = useRef<HTMLDivElement>(null);
-  const [openedFromMap, setOpenedFromMap] = useState(false);
   const [clickedHotspot, setClickedHotspot] = useState<SpaceHotspotTarget>();
-  const [unitListView, setUnitListView] = useState<TourUnitListView>({ scrollTop: 0, expanded: false });
   const commercialProfile = useCommercialProfile();
   const router = useRouter();
   const searchParams = useSearchParams();
-  const initialPlacement = findScenePlacement(stationInfo.levels, stationInfo.scenes[0]?.id ?? "");
+  const initialPlacement = findScenePlacement(stationInfo.levels, stationInfo.defaultSceneId ?? stationInfo.scenes[0]?.id ?? "");
   const firstLevel = initialPlacement?.level ?? stationInfo.levels[0];
   const firstScene =
+    stationInfo.defaultSceneId ??
     stationInfo.scenes[0]?.id ??
     (firstLevel ? firstSceneIdInLevel(firstLevel) : undefined) ??
     "concourse";
@@ -187,18 +123,17 @@ export default function StationTourClient({
     return spaces.find((item) => item.id === unitId) ?? null;
   });
   const [selectedAd, setSelectedAd] = useState<AdHotspotPayload | null>(null);
+  const selectedAdSpace = selectedAd?.spaceCode ? spaces.find(space => space.code === selectedAd.spaceCode) : undefined;
   const [infoPopup, setInfoPopup] = useState<{ title: string; description: string } | null>(null);
   const [activeSceneId, setActiveSceneId] = useState(firstScene);
   const [activeAreaId, setActiveAreaId] = useState<string | null>(
     initialPlacement?.area?.id ?? firstLevel?.areas[0]?.id ?? null
   );
 
-  const [infoOpen, setInfoOpen] = useState(false);
   const [unitsOpen, setUnitsOpen] = useState(false);
   const [facilityOpen, setFacilityOpen] = useState(false);
-  const [leftPanelOpen, setLeftPanelOpen] = useState(true);
+  const [leftPanelOpen] = useState(true);
   const [uiCleared, setUiCleared] = useState(false);
-  const [openedFromUnitsList, setOpenedFromUnitsList] = useState(false);
   const [cameraFocus, setCameraFocus] = useState<{
     yaw: number;
     pitch: number;
@@ -206,10 +141,8 @@ export default function StationTourClient({
   } | null>(null);
   const [focusToken, setFocusToken] = useState(0);
   const [activeFacilityId, setActiveFacilityId] = useState<FacilityIconId | null>(null);
-  const mobilePanel: MobileTourPanel | null = unitsOpen ? "units" : infoOpen ? "info" : null;
 
   const availableCount = spaces.filter((s) => s.status === "TERSEDIA").length;
-  const occupiedCount = spaces.filter((s) => s.status === "TERISI").length;
   const commercialContactPhone =
     stationInfo.commercialContactPhone || commercialProfile.whatsappNumber;
   const stationWaUrl = getWhatsAppUrl(
@@ -219,11 +152,42 @@ export default function StationTourClient({
   // Nav tetap terlihat saat unit drawer kanan terbuka; sembunyi hanya saat detail unit / clear UI
   const showTourNav = !selectedSpace && !uiCleared;
   const activeScene = stationInfo.scenes.find(scene => scene.id === activeSceneId);
+  const locationBreadcrumb = getTourLocationBreadcrumb(stationInfo, activeSceneId);
   const minimapLevel = findScenePlacement(stationInfo.levels, activeSceneId)?.level;
   const minimapLevelId = minimapLevel?.id ?? activeScene?.levelId;
   const activeMinimap = minimapLevelId ? minimaps[minimapLevelId] : undefined;
-  const showMinimap = minimapOpen && !uiCleared && !mapOpen && !pickerOpen
-    && !selectedSpace && !selectedAd && !infoPopup && !infoOpen && !unitsOpen;
+  const navigableLevels = stationInfo.levels.filter(level => firstSceneIdInLevel(level));
+  const primaryFloorOrder = ["outdoor", "concourse", "platform"];
+  const primaryLevels = primaryFloorOrder.flatMap(slug => navigableLevels.filter(level => level.slug === slug));
+  const floorLevels = [...primaryLevels, ...navigableLevels.filter(level =>
+    !primaryFloorOrder.includes(level.slug) && Boolean(minimaps[level.id]))];
+  const levelOptions = floorLevels.length ? floorLevels : navigableLevels;
+  const hasFacilityPins = stationInfo.scenes.some(scene => scene.hotspots.some(hotspot => hotspot.facilityIcon));
+  const showMinimap = minimapOpen && !uiCleared && !pickerOpen
+    && !selectedSpace && !selectedAd && !infoPopup && !unitsOpen && !facilityOpen;
+
+  const minimapUnitMarkers = showMinimap && activeMinimap
+    ? (floorplan?.placedAssets ?? []).flatMap(asset => {
+        if (asset.floorPlanId !== activeMinimap.asset.layerId) return [];
+        const spaceId = asset.kind === "space" || asset.kind === "tenant"
+          ? asset.spaceId
+          : asset.kind === "slot_marker"
+            ? concourse.slots.find(slot => slot.id === asset.slotId)?.spaceId
+            : undefined;
+        const space = spaces.find(unit => unit.id === spaceId);
+        if (!space) return [];
+        return [{
+          id: asset.id,
+          x: asset.x / activeMinimap.asset.width,
+          y: asset.y / activeMinimap.asset.height,
+          label: space.displayName || space.name,
+          assetKind: asset.kind,
+          spaceType: space.type,
+          rotation: asset.rotation,
+          available: space.status === "TERSEDIA",
+        }];
+      })
+    : [];
 
   const updateMinimapYaw = useCallback((yaw: number, sceneId: string) => {
     const map = minimapRef.current;
@@ -276,7 +240,6 @@ export default function StationTourClient({
     setSelectedSpace(null);
     setSelectedAd(null);
     setUnitsOpen(false);
-    setInfoOpen(false);
     setFacilityOpen(false);
 
     activateScene(placement.sceneId);
@@ -288,12 +251,10 @@ export default function StationTourClient({
     setFocusToken((token) => token + 1);
   }
 
-  const openSpaceFromList = useCallback((space: Space) => {
+  const openSpaceFromPanel = useCallback((space: Space) => {
     focusOnSpaceHotspot(space);
     setClickedHotspot(undefined);
-    setOpenedFromUnitsList(true);
     setSelectedSpace(space);
-    setInfoOpen(false);
     setUnitsOpen(false);
   }, [focusOnSpaceHotspot]);
 
@@ -302,12 +263,11 @@ export default function StationTourClient({
       const space = spaces.find((s) => s.code === spaceCode);
       if (space) {
         setClickedHotspot(target);
-        setOpenedFromUnitsList(false);
         setSelectedAd(null);
         setSelectedSpace(space);
       }
     },
-    [spaces, setOpenedFromUnitsList]
+    [spaces]
   );
 
   function hotspotEditorHref(space: Space) {
@@ -335,24 +295,15 @@ export default function StationTourClient({
 
   const closeSpaceDetail = () => {
     setSelectedSpace(null);
-    if (openedFromMap) {
-      setOpenedFromMap(false);
-      clearCameraFocus();
-      setMapOpen(true);
-      return;
-    }
-    if (openedFromUnitsList) {
-      clearCameraFocus();
-      setUnitsOpen(true);
-      setOpenedFromUnitsList(false);
-    }
+    setClickedHotspot(undefined);
+    setUnitsOpen(false);
+    clearCameraFocus();
   };
 
   const closeSidePanels = useCallback(() => {
-    setInfoOpen(false);
     setUnitsOpen(false);
     setFacilityOpen(false);
-  }, [setInfoOpen, setUnitsOpen, setFacilityOpen]);
+  }, [setUnitsOpen, setFacilityOpen]);
 
   function closeStationPicker() {
     setPickerOpen(false);
@@ -370,8 +321,42 @@ export default function StationTourClient({
     router.push(`/station/${slug}`);
   }
 
+  const showTourTools = !uiCleared && !selectedSpace && !selectedAd && (!unitsOpen || isMobile);
+  const showContact = !uiCleared && !unitsOpen && !(isMobile && (facilityOpen || selectedSpace || selectedAd || pickerOpen));
+  const tourTools = (
+    <>
+      <ToolButton icon="units"
+        active={unitsOpen}
+        label={t("Unit")}
+        title={t("Unit Komersial")}
+        badge={availableCount}
+        onClick={() => {
+          setUnitsOpen((v) => !v);
+          setMinimapOpen(false);
+          setFacilityOpen(false);
+          if (unitsOpen) {
+            setSelectedSpace(null);
+          }
+        }}
+      />
+
+      {levelOptions.length > 0 && (
+        <ToolButton icon="floor" active={showMinimap} label={t("Denah")} title={t("Denah stasiun")}
+          onClick={() => {
+            closeSidePanels();
+            setMinimapOpen(!showMinimap);
+          }}/>
+      )}
+      <ToolButton icon="panorama" label="Panorama" title={t("Panorama saja")} onClick={() => {
+        setUnitsOpen(false);
+        setFacilityOpen(false);
+        setUiCleared(true);
+      }}/>
+    </>
+  );
+
   return (
-    <div className="tour-shell relative flex h-full min-h-0 flex-1 overflow-hidden">
+    <div className="tour-shell station-tour-viewer relative flex h-full min-h-0 flex-1 overflow-hidden">
       {pickerOpen && pickerStations.length > 0 && (
         <StationPickerModal
           stations={pickerStations}
@@ -398,9 +383,23 @@ export default function StationTourClient({
       />
 
       {showMinimap && (
-        <StationMinimap data={activeMinimap} sceneId={activeSceneId}
+        <StationMinimap data={activeMinimap} sceneId={activeSceneId} unitMarkers={minimapUnitMarkers}
           levelLabel={minimapLevel?.label} initialYaw={activeScene?.initialView?.yaw ?? 0}
-          mapRef={minimapRef} onClose={() => setMinimapOpen(false)} />
+          mapRef={minimapRef} onClose={() => setMinimapOpen(false)}
+          levels={levelOptions.map(level => ({ id: level.id, label: level.label }))}
+          activeLevelId={minimapLevelId ?? undefined}
+          onSelectLevel={(levelId) => {
+            if (levelId === minimapLevelId) return;
+            const level = levelOptions.find(item => item.id === levelId);
+            const scene = level && firstSceneIdInLevel(level);
+            if (scene) handleSceneChange(scene);
+          }}
+          actions={hasFacilityPins ? (
+            <button type="button" className="min-h-9 rounded-md px-2 text-xs font-medium text-ink hover:bg-white/10 focus-visible:outline-2"
+              onClick={() => { setMinimapOpen(false); setFacilityOpen(true); }}>
+              {t("Fasilitas stasiun")}
+            </button>
+          ) : undefined} />
       )}
 
 
@@ -440,100 +439,22 @@ export default function StationTourClient({
       </div>
       )}
 
-      {!uiCleared && !selectedSpace && !selectedAd && (!unitsOpen || isMobile) && (
+      {showTourTools && (
         <TourLeftPanel
           stationName={stationInfo.name}
           locationKind="Stasiun"
-          railClassName="[@media(max-height:480px)]:top-auto [@media(max-height:480px)]:bottom-20 [@media(max-height:480px)]:translate-y-0 [@media(max-height:480px)]:flex-row [@media(max-height:480px)]:flex-wrap [@media(max-height:480px)_and_(min-width:580px)]:bottom-3 [@media(max-height:480px)_and_(min-width:580px)]:left-1/2 [@media(max-height:480px)_and_(min-width:580px)]:-translate-x-1/2 [@media(max-height:480px)_and_(min-width:580px)]:flex-nowrap"
-          locationBreadcrumb={getTourLocationBreadcrumb(stationInfo, activeSceneId)}
+          railClassName="station-tour-tool-rail station-tour-side-rail"
+          locationBreadcrumb={showSceneBreadcrumb ? locationBreadcrumb : { ...locationBreadcrumb, sceneLabel: null }}
           onPickStation={() => setPickerOpen(true)}
-          clearUiControl={
-            leftPanelOpen ? (
-              <button
-                type="button"
-                onClick={() => {
-                  setInfoOpen(false);
-                  setUnitsOpen(false);
-                  setFacilityOpen(false);
-                  setUiCleared(true);
-                }}
-                className="tour-chrome-pill flex size-11 items-center justify-center rounded-full"
-                aria-label={t("Sembunyikan UI")}
-                title={t("Sembunyikan UI")}
-              >
-                <EyeOff className="size-5" />
-              </button>
-            ) : undefined
-          }
-          tools={
-            <>
-              <ToolButton
-                active={unitsOpen}
-                label={t("Unit")}
-                title={t("Daftar unit")}
-                badge={availableCount}
-                delayMs={40}
-                hero
-                onClick={() => {
-                  setUnitsOpen((v) => !v);
-                  setInfoOpen(false);
-                  setFacilityOpen(false);
-                  if (unitsOpen) {
-                    setSelectedSpace(null);
-                    setOpenedFromUnitsList(false);
-                  }
-                }}
-              >
-                <Grid3X3 className="h-5 w-5" />
-              </ToolButton>
-
-              <ToolButton
-                active={infoOpen}
-                label="Info"
-                title={t("Info stasiun")}
-                delayMs={90}
-                onClick={() => {
-                  setInfoOpen((v) => !v);
-                  setUnitsOpen(false);
-                  setFacilityOpen(false);
-                }}
-              >
-                <Info className="h-5 w-5" />
-              </ToolButton>
-
-
-              <ToolButton
-                active={facilityOpen}
-                label={t("Fasilitas")}
-                title={t("Fasilitas stasiun")}
-                delayMs={190}
-                onClick={() => {
-                  setFacilityOpen((v) => !v);
-                  setInfoOpen(false);
-                  setUnitsOpen(false);
-                }}
-              >
-                <MapPinned className="h-5 w-5" />
-              </ToolButton>
-              {Object.keys(minimaps).length > 0 && (
-                <ToolButton active={minimapOpen} label={t("Denah")} title={t("Tampilkan atau sembunyikan minimap")}
-                  delayMs={240} onClick={() => {
-                    closeSidePanels();
-                    setMinimapOpen(open => !open);
-                  }}>
-                  <Map className="size-5" />
-                </ToolButton>
-              )}
-              {editorHref && activeSceneId && <TourEditorLink rail label={t("Edit scene di CMS")}
-                href={`${editorHref}?scene=${encodeURIComponent(activeSceneId)}`} />}
-            </>
-          }
+          locationAction={editorHref && activeSceneId && <TourEditorLink compact label="Edit scene di CMS"
+            href={`${editorHref}?scene=${encodeURIComponent(activeSceneId)}`} />}
+          tools={tourTools}
         />
       )}
 
       {/* Panel fasilitas — muncul di samping rail saat tombol diklik */}
       {!uiCleared && facilityOpen && !selectedSpace && !selectedAd && !unitsOpen && (
-        <div className={`pointer-events-auto absolute left-14 z-[65] ${isMobile ? "bottom-[max(1rem,calc(50%-126px))]" : "top-1/2 -translate-y-1/2 sm:left-16"}`}>
+        <div className={`pointer-events-auto absolute left-2 z-[65] ${isMobile ? "bottom-36" : "top-1/2 -translate-y-1/2 sm:left-32"}`}>
           <FacilityLegend
             activeFacilityId={activeFacilityId}
             onSelectFacility={focusOnFacility}
@@ -545,7 +466,7 @@ export default function StationTourClient({
       )}
 
       {/* Backdrop soft close for side panels */}
-      {(!isMobile || facilityOpen) && !uiCleared && (infoOpen || facilityOpen) && !selectedSpace && (
+      {facilityOpen && !uiCleared && !selectedSpace && (
         <button
           type="button"
           aria-label={t("Tutup panel")}
@@ -554,123 +475,17 @@ export default function StationTourClient({
         />
       )}
 
-      {/* INFO PANEL — kiri, di samping rail */}
-      {!isMobile && !uiCleared && infoOpen && !selectedSpace && (
-        <aside
-          className={`tour-glass-panel tour-panel-in pointer-events-auto absolute top-1/2 z-[65] w-[min(18.5rem,calc(100vw-5.5rem))] -translate-y-1/2 overflow-hidden rounded-2xl text-ink ${
-            leftPanelOpen
-              ? "left-14 sm:left-16"
-              : "left-4 sm:left-5"
-          }`}
-        >
-          <div className="flex items-center justify-between border-b px-4 py-3" style={{ borderColor: "var(--hairline)" }}>
-            <h2 className="font-display text-base font-semibold tracking-tight">{stationInfo.name}</h2>
-            <button
-              type="button"
-              onClick={() => setInfoOpen(false)}
-              aria-label={t("Tutup informasi stasiun")}
-              className="rounded-full p-1.5 transition-colors hover:bg-white/10"
-            >
-              <X className="h-4 w-4 text-ink/60" />
-            </button>
-          </div>
-          <div className="space-y-4 p-4">
-            <div className="grid grid-cols-3 gap-2 text-center">
-              <div className="rounded-xl bg-void/55 py-2.5">
-                <p className="font-display text-base font-semibold text-live">{availableCount}</p>
-                <p className="text-[10px] text-fog">{t("Tersedia")}</p>
-              </div>
-              <div className="rounded-xl bg-void/55 py-2.5">
-                <p className="font-display text-base font-semibold text-tour-occupied">{occupiedCount}</p>
-                <p className="text-[10px] text-fog">{t("Terisi")}</p>
-              </div>
-              <div className="rounded-xl bg-void/55 py-2.5">
-                <p className="font-display text-base font-semibold">{spaces.length}</p>
-                <p className="text-[10px] text-fog">Total</p>
-              </div>
-            </div>
-            <div className="space-y-2 text-xs text-ink/75">
-              <div className="flex items-start gap-2">
-                <MapPin className="mt-0.5 h-3.5 w-3.5 shrink-0 text-fog" />
-                <span>{content(stationInfo.address ?? "")}</span>
-              </div>
-            </div>
-            <div>
-              <div className="mb-1 flex justify-between text-[10px] text-fog">
-                <span>{t("Tingkat hunian")}</span>
-                <span>
-                  {spaces.length > 0 ? Math.round((occupiedCount / spaces.length) * 100) : 0}%
-                </span>
-              </div>
-              <div className="h-1.5 overflow-hidden rounded-full bg-void/70">
-                <div
-                  className="h-full rounded-full bg-signal transition-all duration-500"
-                  style={{
-                    width: `${spaces.length > 0 ? (occupiedCount / spaces.length) * 100 : 0}%`,
-                  }}
-                />
-              </div>
-            </div>
-            {availableCount === 0 && (
-              <p className="rounded-xl bg-void/55 px-3 py-2 text-[11px] leading-relaxed text-fog">
-                {spaces.length === 0
-                  ? t("Belum ada unit di inventori stasiun ini. Tanya tim komersial untuk opsi stasiun lain.")
-                  : t("Semua unit di stasiun ini terisi. Tanya stok stasiun lain ke tim komersial.")}
-              </p>
-            )}
-            <a
-              href={stationWaUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="flex w-full items-center justify-center gap-2 rounded-full bg-signal py-2.5 font-display text-xs font-bold text-white transition hover:bg-signal-deep"
-            >
-              {availableCount === 0 ? t("Tanya Ketersediaan") : t("Hubungi Tim Komersial")}
-            </a>
-          </div>
-        </aside>
-      )}
-
-
       {/* UNITS LEFT DRAWER — muncul dari "Lihat semua Tenant" */}
-      {isMobile && mobilePanel && !uiCleared && !selectedSpace && !selectedAd && (
-        <MobileTourPanels key={mobilePanel} panel={mobilePanel} station={stationInfo} spaces={spaces}
-          typeLabels={TYPE_LABELS} contactUrl={stationWaUrl ?? ""}
-          unitListView={unitListView} onUnitListViewChange={setUnitListView} onClose={closeSidePanels}
-          onSelectUnit={unit => { const full = spaces.find(space => space.id === unit.id); if (full) openSpaceFromList(full); }}
-          onViewMap={() => { setUnitsOpen(false); setMapOpen(true); }}
-        />
-      )}
-
-      {!isMobile && !uiCleared && unitsOpen && !selectedSpace && (
-        <TourUnitsPanel
-          spaces={spaces}
-          typeLabels={TYPE_LABELS}
-          contactUrl={stationWaUrl ?? undefined}
-          onClose={() => setUnitsOpen(false)}
-          onSelect={(space) => {
-            const full = spaces.find((s) => s.id === space.id);
-            if (full) openSpaceFromList(full);
-          }}
-          onViewMap={() => {
-            setUnitsOpen(false);
-            setMapOpen(true);
-          }}
-        />
-      )}
-
-      {mapOpen && !uiCleared && <FloorPlanMap
+      {unitsOpen && !uiCleared && !selectedSpace && !selectedAd && <FloorPlanMap
         key={stationInfo.slug}
         stationName={stationInfo.name} layout={concourse.layout} prefix={concourse.prefix} slots={concourse.slots}
         spaces={spaces} floorplan={floorplan} mobile={isMobile}
-        onClose={() => { setMapOpen(false); setLeftPanelOpen(true); setUnitsOpen(true); }}
+        contactUrl={stationWaUrl}
+        onClose={() => setUnitsOpen(false)}
         onSpaceSelect={spaceId => {
           const space = spaces.find(unit => unit.id === spaceId);
           if (!space) return;
-          setMapOpen(false);
-          focusOnSpaceHotspot(space);
-          setClickedHotspot(undefined);
-          setOpenedFromMap(true);
-          setSelectedSpace(space);
+          openSpaceFromPanel(space);
         }}
       />}
 
@@ -681,16 +496,8 @@ export default function StationTourClient({
           stationName={stationInfo.name}
           stationSlug={stationInfo.slug}
           contactPhone={commercialContactPhone}
-          returnToList={openedFromUnitsList}
           editHotspotHref={hotspotEditorHref(selectedSpace)}
           onClose={closeSpaceDetail}
-          onExplore={() => {
-            setSelectedSpace(null);
-            setOpenedFromMap(false);
-            setUnitsOpen(false);
-            setOpenedFromUnitsList(false);
-            clearCameraFocus();
-          }}
         />
       )}
 
@@ -699,9 +506,13 @@ export default function StationTourClient({
           title={selectedAd.text}
           creativeTitle={selectedAd.creativeTitle}
           creativeUrl={selectedAd.creativeUrl}
+          photoUrl={selectedAdSpace?.panoramaUrl}
           spaceCode={selectedAd.spaceCode}
-          spaceName={spaces.find((s) => s.code === selectedAd.spaceCode)?.name}
-          brandName={spaces.find((s) => s.code === selectedAd.spaceCode)?.tenantBrand ?? undefined}
+          assetCode={selectedAdSpace?.assetCode}
+          location={selectedAdSpace?.floor || selectedAdSpace?.location}
+          status={selectedAdSpace?.status}
+          spaceName={selectedAdSpace?.name}
+          brandName={selectedAdSpace?.tenantBrand ?? undefined}
           stationName={stationInfo.name}
           contactPhone={commercialContactPhone}
           onClose={() => setSelectedAd(null)}
@@ -716,33 +527,35 @@ export default function StationTourClient({
         />
       )}
 
-      {!uiCleared && !(isMobile && (mobilePanel || facilityOpen || selectedSpace || selectedAd || pickerOpen)) && (
-        <ContactPersonFab
-          phone={commercialContactPhone}
-          stationName={stationInfo.name}
-        />
+      {(showTourTools || showContact) && (
+        <footer className="station-tour-footer pointer-events-none absolute inset-x-0 bottom-0 z-[60] flex items-center gap-2 px-3 pb-[max(1.5rem,env(safe-area-inset-bottom))] sm:px-5 sm:pb-[max(2rem,env(safe-area-inset-bottom))]">
+          {showTourTools && <div className="station-tour-tool-rail station-tour-footer-tools">{tourTools}</div>}
+          {showContact && (
+            <ContactPersonFab
+              phone={commercialContactPhone}
+              stationName={stationInfo.name}
+              className="station-tour-footer-contact static ml-auto shrink-0"
+            />
+          )}
+        </footer>
       )}
 
       {/* Clear / restore UI — di bawah mini map saat panel terbuka; floating saat UI disembunyikan / panel tertutup */}
-      {(uiCleared || !leftPanelOpen || selectedAd || unitsOpen) && !selectedSpace && !(isMobile && mobilePanel) && (
-        <button
-          type="button"
+      {(uiCleared || !leftPanelOpen || selectedAd) && !selectedSpace && !(isMobile && unitsOpen) && (
+        <ToolButton icon={uiCleared ? "controls" : "panorama"}
+          label={t(uiCleared ? "Tampilkan kontrol" : "Panorama saja")}
           onClick={() => {
             setUiCleared((v) => {
               if (!v) {
-                setInfoOpen(false);
                 setUnitsOpen(false);
                 setFacilityOpen(false);
               }
               return !v;
             });
           }}
-          className="tour-chrome-pill pointer-events-auto absolute bottom-24 left-3 z-[70] flex size-11 items-center justify-center rounded-full sm:bottom-28 sm:left-5"
-          aria-label={uiCleared ? t("Tampilkan UI") : t("Sembunyikan UI")}
-          title={uiCleared ? t("Tampilkan UI") : t("Sembunyikan UI")}
-        >
-          {uiCleared ? <Eye className="size-5" /> : <EyeOff className="size-5" />}
-        </button>
+          className="station-tour-tool--standalone absolute bottom-[4.75rem] left-3 z-[70] sm:bottom-24 sm:left-5"
+          title={uiCleared ? t("Tampilkan kontrol") : t("Panorama saja")}
+        />
       )}
     </div>
   );

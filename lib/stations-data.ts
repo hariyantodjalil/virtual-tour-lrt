@@ -28,7 +28,7 @@ type StationRow = {
 };
 
 async function mapStationToInfo(station: StationRow): Promise<StationInfo> {
-  const [levels, areas, freshScenes] = await Promise.all([
+  const [levels, areas, freshScenes, virtualTourConfig] = await Promise.all([
     prisma.virtualTourLevel.findMany({
       where: { stationId: station.id, isActive: true },
       orderBy: { order: "asc" },
@@ -45,10 +45,21 @@ async function mapStationToInfo(station: StationRow): Promise<StationInfo> {
       },
       orderBy: { order: "asc" },
     }),
+    prisma.stationVirtualTour.findUnique({
+      where: { stationId: station.id },
+      select: { data: true },
+    }),
   ]);
 
   const sortedScenes = sortScenesByTourOrder(freshScenes);
   const publicLevels = buildPublicTourLevels(levels, areas, sortedScenes);
+
+  const configData = (virtualTourConfig?.data ?? {}) as Record<string, unknown>;
+  const defaultSceneId =
+    typeof configData.defaultSceneId === "string" &&
+    sortedScenes.some((s) => s.sceneId === configData.defaultSceneId)
+      ? (configData.defaultSceneId as string)
+      : undefined;
 
   return {
     slug: station.slug,
@@ -59,6 +70,7 @@ async function mapStationToInfo(station: StationRow): Promise<StationInfo> {
     dailyPassengers: station.dailyPassengers,
     address: station.address,
     commercialContactPhone: station.commercialContactPhone ?? undefined,
+    defaultSceneId,
     levels: publicLevels,
     scenes: sortedScenes.map((scene) => ({
       id: scene.sceneId,

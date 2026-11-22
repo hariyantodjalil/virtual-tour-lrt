@@ -103,10 +103,6 @@ export default function SpaceInquiryModal({
   const preferredUses = Array.isArray((space as { preferredUses?: string[] }).preferredUses)
     ? ((space as { preferredUses?: string[] }).preferredUses ?? []).map((item) => item.trim()).filter(Boolean)
     : [];
-  const breadcrumb = [stationName, space.floor, space.location]
-    .map((part) => part?.trim() ? content(part.trim()) : "")
-    .filter(Boolean)
-    .join(" | ");
   const lokasiValue = [stationName, space.floor || space.location]
     .map((part) => part?.trim() ? content(part.trim()) : "")
     .filter(Boolean)
@@ -117,6 +113,7 @@ export default function SpaceInquiryModal({
     SPACE_STATUS_LABELS[space.status as keyof typeof SPACE_STATUS_LABELS] ?? space.status;
   const canApply = space.status === "TERSEDIA";
   const tenant = space.status === "TERISI" ? space.tenantBrand?.trim() : null;
+  const unitName = content(space.displayName?.trim() || tenant || space.name.trim() || space.code);
   const imageSrc = space.panoramaUrl?.trim()
     ? resolvePublicAssetUrl(space.panoramaUrl.trim())
     : null;
@@ -370,7 +367,7 @@ export default function SpaceInquiryModal({
             ) : null}
             {t(statusLabel)}
           </span>
-          {tenant ? <p className="mt-2 text-xs font-normal text-slate-600">{t("Penyewa:")} {tenant}</p> : null}
+          {tenant && content(tenant) !== unitName ? <p className="mt-2 text-xs font-normal text-slate-600">{t("Penyewa:")} {tenant}</p> : null}
         </InfoRow>
       </div>
     </div>
@@ -378,25 +375,25 @@ export default function SpaceInquiryModal({
 
   const mediaPanel = (
     <div className="min-w-0">
-      <div className="flex items-start gap-2">
-        <h2 className="min-w-0 flex-1 text-2xl leading-tight font-semibold tracking-tight text-slate-900 [overflow-wrap:anywhere] lg:text-[1.75rem]">
-          {space.assetCode ?? space.code}
-        </h2>
+      <Dialog.Title className="text-2xl leading-tight font-semibold tracking-tight text-slate-900 [overflow-wrap:anywhere] lg:text-[1.75rem]">
+        {unitName}
+      </Dialog.Title>
+      <div className="flex items-center gap-1 text-sm text-slate-600">
+        <p className="min-w-0 [overflow-wrap:anywhere]">{space.assetCode ?? space.code}</p>
         <button
           type="button"
           onClick={() => void copyCode()}
           aria-label={copied ? t("Kode disalin") : t("Salin kode unit")}
-          className="inline-flex size-10 shrink-0 items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100 hover:text-slate-800"
+          className="inline-flex size-11 shrink-0 items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100 hover:text-slate-800 focus-visible:outline-2 focus-visible:outline-signal"
         >
           {copied ? <Check className="size-4" /> : <Copy className="size-4" />}
         </button>
       </div>
-      <p className="mt-1.5 text-sm leading-relaxed text-slate-500">{breadcrumb || "—"}</p>
-      <div className="relative mt-4 aspect-[4/3] overflow-hidden rounded-2xl bg-slate-100">
+      <div className="relative mt-2 aspect-[4/3] overflow-hidden rounded-2xl bg-slate-100">
         {imageSrc ? (
           <Image
             src={imageSrc}
-            alt={content(space.name || space.code)}
+            alt={unitName}
             fill
             className="object-cover"
             sizes="(max-width: 1023px) 100vw, 520px"
@@ -477,7 +474,10 @@ export default function SpaceInquiryModal({
                 event.stopPropagation();
               }
             }}
-            className="shrink-0 touch-none border-b border-slate-200 bg-white px-4 pb-3 select-none sm:px-6 lg:touch-auto lg:py-4 lg:select-auto"
+            className={cn(
+              "shrink-0 touch-none border-b border-slate-200 bg-white px-4 select-none sm:px-6 lg:touch-auto lg:select-auto",
+              stage === "details" ? "pb-1 lg:py-2" : "pb-3 lg:py-4"
+            )}
           >
             <button
               data-sheet-handle
@@ -489,24 +489,28 @@ export default function SpaceInquiryModal({
             >
               <span aria-hidden="true" className="h-1 w-10 rounded-full bg-[#BFCFC5]" />
             </button>
-            <div className="flex items-start justify-between gap-3">
-              <div className="min-w-0">
+            <div className="flex items-center justify-between gap-3">
+              <div className="flex min-w-0 flex-wrap items-center gap-2">
                 {returnToList && stage === "details" ? (
                   <button
                     type="button"
                     onClick={() => requestClose(onClose)}
-                    className="mb-2 inline-flex min-h-10 items-center gap-2 rounded-lg text-sm font-medium text-slate-700 hover:text-slate-900"
+                    className="inline-flex min-h-10 items-center gap-2 rounded-lg text-sm font-medium text-slate-700 hover:text-slate-900"
                   >
                     <ChevronLeft className="size-4 shrink-0" />
                     {t("Kembali ke Daftar Unit")}
                   </button>
                 ) : null}
-                <Dialog.Title className="text-lg font-semibold tracking-tight text-slate-900 lg:text-xl">
-                  {stage === "details" ? t(canApply ? "Ruang tersedia" : "Detail unit") : space.assetCode ?? space.code}
-                </Dialog.Title>
-                <p className="mt-0.5 text-sm text-slate-500">
-                  {stage === "details" ? t("Ruang Komersial LRT Jabodebek") : content(space.name)}
-                </p>
+                {stage === "details" ? (
+                  editHotspotHref && <TourEditorLink href={editHotspotHref} label={t("Edit hotspot di CMS")} />
+                ) : (
+                  <div className="min-w-0">
+                    <Dialog.Title className="text-lg font-semibold tracking-tight break-words text-slate-900 lg:text-xl">
+                      {space.assetCode ?? space.code}
+                    </Dialog.Title>
+                    <p className="mt-0.5 text-sm text-slate-500">{unitName}</p>
+                  </div>
+                )}
               </div>
               <div className="flex shrink-0 items-center gap-1">
                 {stationSlug ? (
@@ -533,7 +537,6 @@ export default function SpaceInquiryModal({
                 </Dialog.Close>
               </div>
             </div>
-            {stage === "details" && editHotspotHref && <TourEditorLink href={editHotspotHref} label={t("Edit hotspot di CMS")} />}
             {favoriteError ? (
               <p role="alert" className="mt-2 text-xs text-red-700">
                 {t(favoriteError)}

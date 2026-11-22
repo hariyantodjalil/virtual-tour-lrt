@@ -66,6 +66,13 @@
       "url": "/virtual-tour/floorplans/bekasi-barat/line2.webp",
       "width": 796,
       "height": 473
+    },
+    {
+      "name": "Ground",
+      "sourceKey": "virtual-tour/floorplans/bekasi-barat/outdoor.webp",
+      "url": "/virtual-tour/floorplans/bekasi-barat/outdoor.webp",
+      "width": 796,
+      "height": 473
     }
   ],
   "halim": [
@@ -130,6 +137,13 @@
       "url": "/virtual-tour/floorplans/jatimulya/peron.webp",
       "width": 796,
       "height": 465
+    },
+    {
+      "name": "Ground",
+      "sourceKey": "virtual-tour/floorplans/jatimulya/outdoor-v7.webp",
+      "url": "/virtual-tour/floorplans/jatimulya/outdoor-v7.webp",
+      "width": 796,
+      "height": 473
     }
   ],
   "kuningan": [

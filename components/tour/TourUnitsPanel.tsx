@@ -16,6 +16,15 @@ import {
 } from "lucide-react";
 import type { SpaceAvailabilityStatus } from "@/lib/space-availability";
 
+export const TOUR_UNIT_TYPE_LABELS: Record<string, string> = {
+  KIOS: "Kios",
+  RUKO: "Ruko",
+  ATM: "ATM",
+  VENDING: "Vending",
+  MEDIA_IKLAN: "Iklan",
+  AREA_PROMOSI: "Promosi",
+};
+
 type SpaceItem = {
   id: string;
   code: string;
@@ -33,7 +42,6 @@ type Props = {
   typeLabels: Record<string, string>;
   onClose: () => void;
   onSelect: (space: SpaceItem) => void;
-  onViewMap?: () => void;
   /** WhatsApp / kontak komersial — untuk empty & inventori penuh */
   contactUrl?: string;
 };
@@ -94,7 +102,6 @@ export default function TourUnitsPanel({
   typeLabels,
   onClose,
   onSelect,
-  onViewMap,
   contactUrl,
 }: Props) {
   const { t, content, locale } = useTourLanguage();
@@ -274,7 +281,7 @@ export default function TourUnitsPanel({
       </div>
 
       {/* Footer */}
-      {(onViewMap || (contactUrl && noneAvailable)) && (
+      {contactUrl && noneAvailable && (
         <div className="space-y-2 border-t border-slate-200 bg-white p-3">
           {contactUrl && noneAvailable && (
             <a
@@ -286,19 +293,6 @@ export default function TourUnitsPanel({
               <Phone className="size-4" />
               {t("Tanya Ketersediaan Stasiun Lain")}
             </a>
-          )}
-          {onViewMap && (
-            <button
-              type="button"
-              onClick={onViewMap}
-              className="flex h-11 w-full items-center gap-2 rounded-xl border border-slate-300 bg-white px-3.5 text-left text-sm font-semibold text-slate-800 transition hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-signal"
-            >
-              <span className="flex size-7 items-center justify-center rounded-lg bg-slate-100 text-slate-600">
-                <Maximize2 className="size-3.5" />
-              </span>
-              <span className="flex-1">{t("Lihat Peta Unit")}</span>
-              <ChevronRight className="size-4 text-slate-400" />
-            </button>
           )}
         </div>
       )}

@@ -27,7 +27,7 @@ export const DEFAULT_TOUR_LEVELS: DefaultLevelDef[] = [
   {
     slug: "outdoor",
     legacyLevel: "OUTDOOR",
-    label: "Outdoor",
+    label: "Ground",
     color: "#f59e0b",
     hint: "Akses luar, drop-off, entrance",
     defaultAreaLabel: "Area Luar",

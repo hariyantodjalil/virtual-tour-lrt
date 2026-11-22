@@ -127,6 +127,7 @@ export async function GET(request: NextRequest, { params }: Context) {
       concourseLayout: station.concourseLayout,
     },
     data: withProxyUrls(data),
+    isActive: station.floorplan?.isActive ?? true,
     updatedAt: station.floorplan?.updatedAt ?? null,
     palette: {
       spaces: station.commercialSpaces.map((space) => ({

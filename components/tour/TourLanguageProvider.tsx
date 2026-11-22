@@ -56,11 +56,13 @@ export function TourLanguageToggle({
   refresh = false,
   light = false,
   embedded = false,
+  compactOnPhone = false,
   tone,
 }: {
   refresh?: boolean;
   light?: boolean;
   embedded?: boolean;
+  compactOnPhone?: boolean;
   /** `brand` = di atas header signal merah portal/operate; `light` = permukaan putih; `tour` = chrome Void. */
   tone?: "tour" | "light" | "brand";
 } = {}) {
@@ -127,7 +129,7 @@ export function TourLanguageToggle({
     <div
       role="group"
       aria-label={t("Bahasa")}
-      className={`flex h-11 shrink-0 items-stretch rounded-lg ${embedded ? "" : surface}`}
+      className={`flex h-11 shrink-0 items-stretch rounded-lg ${compactOnPhone ? "max-[699px]:h-10" : ""} ${embedded ? "" : surface}`}
     >
       {languageOptions.map(({ code, shortLabel, name }) => {
         const active = language === code;
@@ -144,10 +146,10 @@ export function TourLanguageToggle({
               setLanguage(code);
               if (refresh) router.refresh();
             }}
-            className={`group grid min-w-11 place-items-center rounded-md focus-visible:-outline-offset-2 focus-visible:outline-2 ${focusStyle}`}
+            className={`group grid min-w-11 place-items-center rounded-md focus-visible:-outline-offset-2 focus-visible:outline-2 ${focusStyle} ${compactOnPhone ? "max-[699px]:min-w-8" : ""}`}
           >
             <span
-              className={`grid h-6 min-w-8 place-items-center rounded-md text-xs font-semibold transition-colors ${
+              className={`grid h-6 min-w-8 place-items-center rounded-md text-xs font-semibold transition-colors ${compactOnPhone ? "max-[699px]:min-w-7" : ""} ${
                 active ? selectedStyle : idleStyle
               }`}
             >

@@ -15,6 +15,13 @@ export type SpaceHotspotTarget = { sceneId: string } & (
 
 type SceneHotspots = Pick<PanoramaScene, "id" | "hotspots" | "spatialEntities">;
 
+export function findUnitPinLabel(hotspots: Hotspot[], spaceCode: string): string | undefined {
+  return hotspots.find(hotspot =>
+    hotspot.type === "space" && hotspot.spaceCode === spaceCode &&
+    hotspot.text?.trim() && !/^(unit|retail|space|scene|hotspot)\b/i.test(hotspot.text.trim())
+  )?.text?.trim();
+}
+
 export function findUnitPinIndex(hotspots: Hotspot[], spaceCode: string, pinId?: string): number {
   const code = spaceCode.trim().toUpperCase();
   return hotspots.findIndex(hotspot => hotspot.type === "space" &&

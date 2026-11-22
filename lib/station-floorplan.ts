@@ -122,10 +122,11 @@ export function layersFromCatalog(stationSlug: string): FloorPlanLayer[] {
   }));
 }
 
-export function layersToMinimapAssets(layers: FloorPlanLayer[]): CatalogAsset[] {
+export function layersToMinimapAssets(layers: FloorPlanLayer[]): (CatalogAsset & { layerId: string })[] {
   return layers
     .filter((layer) => layer.isActive !== false)
     .map((layer) => ({
+      layerId: layer.id,
       name: layer.name,
       sourceKey: layer.sourceKey,
       url: layer.url.startsWith("/") ? layer.url : `/${layer.sourceKey}`,

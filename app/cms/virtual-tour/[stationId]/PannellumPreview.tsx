@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState, type ReactNode } from "react";
 import { Grid3X3, ImageIcon, Info, Route, X } from "lucide-react";
 import { getS3ProxyUrl } from "@/lib/s3-utils";
 import type { HotspotItem } from "@/lib/hotspot-types";
@@ -13,18 +13,34 @@ import {
   type SpaceAvailabilityStatus,
 } from "@/lib/space-availability";
 import { PANNELLUM_HFOV, PANNELLUM_INTERACTION, PANNELLUM_PITCH_LIMITS } from "@/lib/pannellum-viewer-defaults";
-import { formatNumber } from "@/lib/utils";
+import { formatNumber, getWhatsAppUrl } from "@/lib/utils";
+import { useMobileTour } from "@/lib/use-mobile-tour";
+import { useTourLanguage } from "@/components/tour/TourLanguageProvider";
+import { useCommercialProfile } from "@/components/commercial/CommercialProfileProvider";
+import FloorPlanMap from "@/components/tour/FloorPlanMap";
+import { concourseAssetCode, type ConcourseLayout, type ConcourseSlot } from "@/lib/concourse-plan";
+import type { StationFloorplanData } from "@/lib/station-floorplan";
 import { TourNavigationBar } from "@/components/tour/TourNavigationBar";
 import InTourSpacePopup from "@/components/tour/InTourSpacePopup";
 import InTourInfoPopup from "@/components/tour/InTourInfoPopup";
+import InTourAdPopup from "@/components/tour/InTourAdPopup";
+import type { AdHotspotPayload } from "@/lib/pannellum-tour-config";
 import { SpatialOverlay } from "@/components/tour/spatial/SpatialOverlay";
 import type { SpatialEntity } from "@/lib/spatial/types";
 import { runSpatialAction } from "@/lib/spatial/actions";
+import StationMinimap from "@/components/tour/StationMinimap";
+import TourRailButton from "@/components/tour/TourRailButton";
+import { firstSceneIdInLevel } from "@/lib/public-tour-structure";
+import type { MinimapAsset, MinimapPoint, StationMinimapData } from "@/lib/station-minimap";
 
 type CommercialSpace = {
   id: string;
   code: string;
   name: string;
+  assetCode?: string;
+  displayName?: string;
+  nearbyFacilities?: string[];
+  tenantLogoUrl?: string | null;
   type: string;
   status: SpaceAvailabilityStatus;
   area: number;
@@ -49,13 +65,34 @@ type PreviewScene = {
   initialView?: SceneInitialView;
 };
 
+export type StationPreviewFloorplan = {
+  layout: ConcourseLayout | null;
+  prefix: string;
+  slots: ConcourseSlot[];
+  tenantLogoUrls: Record<string, string | null>;
+  floorplan: StationFloorplanData | null;
+};
+
 interface Props {
+  stationPreview?: {
+    slug?: string;
+    contactPhone?: string | null;
+    floorplan?: StationPreviewFloorplan | null;
+    selectedSpaceId: string | null;
+    onSelect: (spaceId: string | null) => void;
+    onFocusSpace: (id: string) => void;
+  };
   spaceMarker?: SpaceHotspotMarker;
   panoramaUrl: string;
   hotspots: HotspotItem[];
   privacyBlurs?: PrivacyBlurItem[];
   sceneId: string;
   sceneName: string;
+  stationId?: string;
+  levelId?: string;
+  levelLabel?: string;
+  minimapOpen?: boolean;
+  onMinimapOpenChange?: (open: boolean) => void;
   scenes?: PreviewScene[];
   levels?: TourLevelPublic[];
   spaces?: CommercialSpace[];
@@ -64,6 +101,29 @@ interface Props {
   onSceneNavigate?: (sceneId: string, entryView?: SceneInitialView) => void;
   initialView?: { yaw: number; pitch: number; hfov?: number } | null;
 }
+
+export type PannellumPreviewHandle = {
+  getView: () => { yaw: number; pitch: number; hfov: number } | null;
+  lookAt: (view: SceneInitialView) => boolean;
+};
+
+type ViewfinderResponse = {
+  assets: MinimapAsset[];
+  selectedLayerId: string | null;
+  pointBySource: Record<string, MinimapPoint | null>;
+  unitPlacements: {
+    id: string;
+    spaceId: string | null;
+    layerId?: string;
+    x: number;
+    y: number;
+    kind: string;
+    rotation: number;
+    name?: string;
+    spaceType?: string;
+    status?: string;
+  }[];
+};
 
 declare global {
   interface Window {
@@ -107,12 +167,18 @@ function loadPannellum(): Promise<void> {
   });
 }
 
-export function PannellumPreview({
+export const PannellumPreview = forwardRef<PannellumPreviewHandle, Props>(function PannellumPreview({
   panoramaUrl,
   hotspots,
   privacyBlurs = [],
   sceneId,
   sceneName,
+  stationId,
+  stationPreview,
+  levelId,
+  levelLabel,
+  minimapOpen,
+  onMinimapOpenChange,
   scenes = [],
   levels = [],
   spaces = [],
@@ -121,15 +187,39 @@ export function PannellumPreview({
   stationName = "",
   onSceneNavigate,
   initialView = null,
-}: Props) {
+}, ref) {
   const containerRef = useRef<HTMLDivElement>(null);
+  const minimapRef = useRef<HTMLDivElement>(null);
+  const [viewfinder, setViewfinder] = useState<ViewfinderResponse | null>(null);
+  const [viewfinderError, setViewfinderError] = useState(false);
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const viewerRef = useRef<any>(null);
   const onSceneNavigateRef = useRef(onSceneNavigate);
   const spacesRef = useRef(spaces);
   const scenesRef = useRef(scenes);
+  const viewerReadyRef = useRef(false);
 
-  const [selectedSpace, setSelectedSpace] = useState<CommercialSpace | null>(null);
+  const [trainSelectedSpace, setSelectedSpace] = useState<CommercialSpace | null>(null);
+  const [selectedAd, setSelectedAd] = useState<AdHotspotPayload | null>(null);
+  const isMobile = useMobileTour();
+  const { t } = useTourLanguage();
+  const profile = useCommercialProfile();
+  const contactPhone = stationPreview?.contactPhone || profile.whatsappNumber;
+  const stationWaUrl = contactPhone ? getWhatsAppUrl(contactPhone,
+    t("Halo, saya tertarik dengan ruang komersial di Stasiun {station}. Mohon informasi lebih lanjut.", { station: stationName })) : "";
+  const mapData = stationPreview?.floorplan;
+  const slots = mapData?.slots ?? [];
+  const assetCodes = new Map(mapData?.prefix && mapData.layout ? slots.flatMap(slot =>
+    slot.spaceId ? [[slot.spaceId, concourseAssetCode(mapData.prefix, slot)] as const] : []) : []);
+  const displaySpaces = stationPreview ? spaces.map(space => ({
+    ...space,
+    assetCode: assetCodes.get(space.id),
+    tenantLogoUrl: mapData?.tenantLogoUrls[space.id],
+  })) : spaces;
+  const selectedSpace = stationPreview
+    ? displaySpaces.find(space => space.id === stationPreview.selectedSpaceId)
+    : trainSelectedSpace;
+  const selectedAdSpace = selectedAd?.spaceCode ? displaySpaces.find(space => space.code === selectedAd.spaceCode) : undefined;
   const [containerEl, setContainerEl] = useState<HTMLDivElement | null>(null);
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const [viewerForOverlay, setViewerForOverlay] = useState<any>(null);
@@ -138,6 +228,99 @@ export function PannellumPreview({
   const [infoOpen, setInfoOpen] = useState(false);
   const [routeOpen, setRouteOpen] = useState(false);
   const [unitsOpen, setUnitsOpen] = useState(false);
+  const canToggleMinimap = Boolean(stationId && levelId && onMinimapOpenChange);
+  const floorOrder = ["outdoor", "concourse", "platform"];
+  const floorLevels = floorOrder.flatMap(slug => levels.filter(level => level.slug === slug));
+  const minimapLevels = [...floorLevels, ...levels.filter(level => !floorOrder.includes(level.slug))];
+
+  useEffect(() => {
+    viewerReadyRef.current = viewerReady;
+  }, [viewerReady]);
+
+  useImperativeHandle(ref, () => ({
+    lookAt: ({ yaw, pitch, hfov }) => {
+      const viewer = viewerRef.current;
+      if (!viewer || !viewerReadyRef.current) return false;
+      viewer.lookAt(pitch, yaw, hfov ?? viewer.getHfov(), 320);
+      return true;
+    },
+    getView: () => {
+      const viewer = viewerRef.current;
+      if (!viewer || !viewerReadyRef.current) return null;
+      try {
+        return {
+          yaw: Number(viewer.getYaw()),
+          pitch: Number(viewer.getPitch()),
+          hfov: Number(viewer.getHfov?.() ?? 100),
+        };
+      } catch {
+        return null;
+      }
+    },
+  }));
+
+  const asset = viewfinder?.assets.find(item => item.layerId === viewfinder.selectedLayerId);
+  const point = asset ? viewfinder?.pointBySource[asset.sourceKey] : null;
+  const minimap: StationMinimapData | undefined = asset
+    ? { asset, positions: point ? { [sceneId]: point } : {} }
+    : undefined;
+  const unitMarkers = asset ? (viewfinder?.unitPlacements ?? []).flatMap((placement) => {
+    if (placement.layerId && placement.layerId !== asset.layerId) return [];
+    const space = placement.spaceId
+      ? spaces.find((item) => item.id === placement.spaceId)
+      : undefined;
+    const label = space?.name ?? placement.name;
+    const spaceType = space?.type ?? placement.spaceType;
+    const status = space?.status ?? placement.status;
+    if (!label || !spaceType) return [];
+    return [{
+      id: placement.id,
+      x: placement.x / asset.width,
+      y: placement.y / asset.height,
+      label,
+      assetKind: placement.kind,
+      spaceType,
+      rotation: placement.rotation,
+      available: status === "TERSEDIA",
+    }];
+  }) : [];
+
+  useEffect(() => {
+    if (!minimapOpen || !stationId || !levelId) return;
+    const controller = new AbortController();
+    const query = new URLSearchParams({ level: levelId, scene: sceneId, viewfinder: "1" });
+    const path = `/api/cms/virtual-tour/${encodeURIComponent(stationId)}/minimap?${query}`;
+    async function loadViewfinder() {
+      try {
+        const response = await fetch(path, { signal: controller.signal });
+        if (!response.ok) throw new Error("Gagal memuat denah stasiun.");
+        const data: ViewfinderResponse = await response.json();
+        if (controller.signal.aborted) return;
+        setViewfinder(data);
+        setViewfinderError(false);
+      } catch {
+        if (!controller.signal.aborted) setViewfinderError(true);
+      }
+    }
+    void loadViewfinder();
+    return () => controller.abort();
+  }, [levelId, minimapOpen, sceneId, stationId]);
+
+  useEffect(() => {
+    if (!minimapOpen || !viewerReady || !point) return;
+    let frame: number;
+    let previousYaw: number | undefined;
+    function updateYaw() {
+      const yaw = viewerRef.current?.getYaw();
+      if (Number.isFinite(yaw) && previousYaw !== yaw && minimapRef.current) {
+        minimapRef.current.style.setProperty("--minimap-yaw", `${yaw}deg`);
+        previousYaw = yaw;
+      }
+      frame = requestAnimationFrame(updateYaw);
+    }
+    frame = requestAnimationFrame(updateYaw);
+    return () => cancelAnimationFrame(frame);
+  }, [minimapOpen, point, viewerReady]);
 
   const currentScene = scenes.find((scene) => scene.sceneId === sceneId) ?? scenes[0];
   const currentPlacement = findScenePlacement(levels, currentScene?.sceneId ?? "");
@@ -174,10 +357,14 @@ export function PannellumPreview({
     setContainerEl(containerRef.current);
   }, []);
 
-  const openSpaceByCode = (code: string) => {
+  const onSelectStationSpace = stationPreview?.onSelect;
+  const isStationPreview = Boolean(stationPreview);
+  const openSpaceByCode = useCallback((code: string) => {
     const space = spacesRef.current.find((s) => s.code === code);
-    if (space) setSelectedSpace(space);
-  };
+    if (!space) return;
+    if (onSelectStationSpace) onSelectStationSpace(space.id);
+    else setSelectedSpace(space);
+  }, [onSelectStationSpace]);
 
   const enabledSpatial = spatialEntities.filter((e) => e.enabled);
 
@@ -210,6 +397,13 @@ export function PannellumPreview({
           } else if (h.type === "space" && h.spaceCode) {
             const code = h.spaceCode;
             onClick = () => openSpaceByCode(code);
+          } else if (h.type === "ad" && isStationPreview) {
+            onClick = () => setSelectedAd({
+              text: h.text,
+              spaceCode: h.spaceCode,
+              creativeTitle: h.creativeTitle,
+              creativeUrl: h.creativeUrl,
+            });
           } else if (h.type === "ad") {
             const code = h.spaceCode;
             const title = h.creativeTitle || h.text;
@@ -304,7 +498,19 @@ export function PannellumPreview({
         viewerRef.current = null;
       }
     };
-  }, [panoramaUrl, hotspots, scenes, initialView, spaceMarker]);
+  }, [panoramaUrl, hotspots, scenes, initialView, spaceMarker, openSpaceByCode, isStationPreview]);
+
+  function openStationDetail(id: string) {
+    if (!stationPreview) return;
+    setUnitsOpen(false);
+    stationPreview.onSelect(id);
+    stationPreview.onFocusSpace(id);
+  }
+
+  function closeStationDetail() {
+    setUnitsOpen(false);
+    stationPreview?.onSelect(null);
+  }
 
   if (!panoramaUrl) {
     return (
@@ -337,7 +543,7 @@ export function PannellumPreview({
       {/* z-[12] di bawah SpatialOverlay (z-15) supaya klik area unit tetap jalan */}
       <div className="pointer-events-none absolute inset-0 z-[12] bg-[linear-gradient(to_bottom,rgba(0,0,0,.42)_0%,transparent_30%,transparent_66%,rgba(0,0,0,.52)_100%)]" />
 
-      {levels.length > 0 && currentScene && (
+      {!stationPreview && levels.length > 0 && currentScene && (
         <TourNavigationBar
           levels={levels}
           scenes={navScenes}
@@ -359,59 +565,92 @@ export function PannellumPreview({
         />
       )}
 
-      <div className="pointer-events-none absolute left-3 top-1/2 z-20 flex -translate-y-1/2 flex-col gap-2">
-        <button
-          type="button"
-          onClick={() => {
-            setInfoOpen((v) => !v);
-            setRouteOpen(false);
-            setUnitsOpen(false);
+      {minimapOpen && stationId && levelId && onMinimapOpenChange && !selectedSpace && !selectedAd && !infoPopup && (
+        <StationMinimap data={viewfinderError ? undefined : minimap} sceneId={sceneId}
+          levelLabel={levelLabel} initialYaw={initialView?.yaw ?? 0} mapRef={minimapRef}
+          unitMarkers={unitMarkers} positionClassName="right-3 top-12 max-h-[calc(100%-6rem)] w-[min(18rem,calc(100%-4rem))] md:w-[min(22rem,calc(100%-4rem))]"
+          levels={minimapLevels.map(level => ({ id: level.id, label: level.label }))}
+          activeLevelId={levelId}
+          onSelectLevel={(id) => {
+            if (id === levelId) return;
+            const level = minimapLevels.find(item => item.id === id);
+            const target = level && firstSceneIdInLevel(level);
+            if (target) onSceneNavigateRef.current?.(target);
           }}
-          className={`pointer-events-auto flex h-11 w-11 items-center justify-center rounded-2xl border shadow-lg backdrop-blur-md transition-all ${
-            infoOpen ? "border-white/25 bg-white text-[#1B3A6B]" : "border-white/15 bg-black/55 text-white hover:bg-black/70"
-          }`}
-          title="Info stasiun"
-        >
-          <Info className="h-5 w-5" />
-        </button>
-        {scenes.length > 1 && (
+          emptyMessage={viewfinderError ? "Gagal memuat denah stasiun." : !viewfinder ? "Memuat denah…" : undefined}
+          onClose={() => onMinimapOpenChange(false)} />
+      )}
+
+      {stationPreview ? (
+        !selectedSpace && !selectedAd && !infoPopup && (!unitsOpen || isMobile) && <div className="pointer-events-none station-tour-tool-rail absolute left-2 top-1/2 z-20 -translate-y-1/2 sm:left-3">
+          <TourRailButton icon="units" active={unitsOpen} label={t("Unit")} title={t("Unit Komersial")} badge={availableCount}
+            onClick={() => {
+              setUnitsOpen(open => !open);
+              onMinimapOpenChange?.(false);
+            }}/>
+          {canToggleMinimap && (
+            <TourRailButton icon="floor" active={Boolean(minimapOpen)} label={t("Denah")} title={t("Denah stasiun")}
+              onClick={() => {
+                setUnitsOpen(false);
+                onMinimapOpenChange?.(!minimapOpen);
+              }}/>
+          )}
+        </div>
+      ) : (
+        <div className="pointer-events-none absolute left-3 top-1/2 z-20 flex -translate-y-1/2 flex-col gap-2">
           <button
             type="button"
             onClick={() => {
-              setRouteOpen((v) => !v);
-              setInfoOpen(false);
+              setInfoOpen((v) => !v);
+              setRouteOpen(false);
               setUnitsOpen(false);
             }}
             className={`pointer-events-auto flex h-11 w-11 items-center justify-center rounded-2xl border shadow-lg backdrop-blur-md transition-all ${
-              routeOpen ? "border-white/25 bg-white text-[#1B3A6B]" : "border-white/15 bg-black/55 text-white hover:bg-black/70"
+              infoOpen ? "border-white/25 bg-white text-[#1B3A6B]" : "border-white/15 bg-black/55 text-white hover:bg-black/70"
             }`}
-            title="Daftar scene"
+            title="Info stasiun"
           >
-            <Route className="h-5 w-5" />
+            <Info className="h-5 w-5" />
           </button>
-        )}
-        <button
-          type="button"
-          onClick={() => {
-            setUnitsOpen((v) => !v);
-            setInfoOpen(false);
-            setRouteOpen(false);
-          }}
-          className={`pointer-events-auto relative flex h-11 w-11 items-center justify-center rounded-2xl border shadow-lg backdrop-blur-md transition-all ${
-            unitsOpen ? "border-white/25 bg-white text-[#1B3A6B]" : "border-white/15 bg-black/55 text-white hover:bg-black/70"
-          }`}
-          title="Daftar unit"
-        >
-          <Grid3X3 className="h-5 w-5" />
-          {availableCount > 0 && (
-            <span className="absolute -right-1 -top-1 flex h-4 w-4 items-center justify-center rounded-full bg-[#E31E2D] text-[9px] font-black text-white">
-              {availableCount}
-            </span>
+          {scenes.length > 1 && (
+            <button
+              type="button"
+              onClick={() => {
+                setRouteOpen((v) => !v);
+                setInfoOpen(false);
+                setUnitsOpen(false);
+              }}
+              className={`pointer-events-auto flex h-11 w-11 items-center justify-center rounded-2xl border shadow-lg backdrop-blur-md transition-all ${
+                routeOpen ? "border-white/25 bg-white text-[#1B3A6B]" : "border-white/15 bg-black/55 text-white hover:bg-black/70"
+              }`}
+              title="Daftar scene"
+            >
+              <Route className="h-5 w-5" />
+            </button>
           )}
-        </button>
-      </div>
+          <button
+            type="button"
+            onClick={() => {
+              setUnitsOpen((v) => !v);
+              setInfoOpen(false);
+              setRouteOpen(false);
+            }}
+            className={`pointer-events-auto relative flex h-11 w-11 items-center justify-center rounded-2xl border shadow-lg backdrop-blur-md transition-all ${
+              unitsOpen ? "border-white/25 bg-white text-[#1B3A6B]" : "border-white/15 bg-black/55 text-white hover:bg-black/70"
+            }`}
+            title="Daftar unit"
+          >
+            <Grid3X3 className="h-5 w-5" />
+            {availableCount > 0 && (
+              <span className="absolute -right-1 -top-1 flex h-4 w-4 items-center justify-center rounded-full bg-[#E31E2D] text-[9px] font-black text-white">
+                {availableCount}
+              </span>
+            )}
+          </button>
+        </div>
+      )}
 
-      {infoOpen && !selectedSpace && (
+      {!stationId && infoOpen && !selectedSpace && (
         <PreviewPanel title={stationName || "Info Stasiun"} onClose={() => setInfoOpen(false)}>
           <div className="grid grid-cols-3 gap-2 text-center">
             <Metric value={availableCount} label="Tersedia" tone="text-emerald-300" />
@@ -424,7 +663,7 @@ export function PannellumPreview({
         </PreviewPanel>
       )}
 
-      {routeOpen && !selectedSpace && (
+      {!stationPreview && routeOpen && !selectedSpace && (
         <PreviewPanel title="Daftar Scene" onClose={() => setRouteOpen(false)}>
           <div className="max-h-72 space-y-1 overflow-y-auto pr-1">
             {scenes.map((scene, index) => (
@@ -446,7 +685,15 @@ export function PannellumPreview({
         </PreviewPanel>
       )}
 
-      {unitsOpen && !selectedSpace && (
+      {stationPreview && unitsOpen && !selectedSpace && !selectedAd && (
+        <FloorPlanMap stationName={stationName} layout={mapData?.layout ?? null} prefix={mapData?.prefix ?? ""}
+          slots={slots} spaces={displaySpaces} floorplan={mapData?.floorplan} mobile={isMobile}
+          loadMessage={mapData === undefined ? t("Memuat denah…") : mapData === null ? t("Gagal memuat denah stasiun.") : undefined}
+          contactUrl={stationWaUrl}
+          onClose={() => setUnitsOpen(false)} onSpaceSelect={openStationDetail} />
+      )}
+
+      {!stationPreview && unitsOpen && !selectedSpace && (
         <PreviewPanel title="Unit Komersial" onClose={() => setUnitsOpen(false)}>
           <div className="max-h-72 space-y-1 overflow-y-auto pr-1">
             {spaces.map((space) => (
@@ -480,9 +727,30 @@ export function PannellumPreview({
 
       {selectedSpace && (
         <InTourSpacePopup
+          key={selectedSpace.id}
           space={selectedSpace}
           stationName={stationName}
-          onClose={() => setSelectedSpace(null)}
+          stationSlug={stationPreview?.slug}
+          contactPhone={stationPreview ? contactPhone : undefined}
+          onClose={stationPreview ? closeStationDetail : () => setSelectedSpace(null)}
+        />
+      )}
+
+      {selectedAd && (
+        <InTourAdPopup
+          title={selectedAd.text}
+          creativeTitle={selectedAd.creativeTitle}
+          creativeUrl={selectedAd.creativeUrl}
+          photoUrl={selectedAdSpace?.panoramaUrl}
+          spaceCode={selectedAd.spaceCode}
+          assetCode={selectedAdSpace?.assetCode}
+          spaceName={selectedAdSpace?.name}
+          brandName={selectedAdSpace?.tenantBrand ?? undefined}
+          stationName={stationName}
+          location={selectedAdSpace?.floor || selectedAdSpace?.location}
+          status={selectedAdSpace?.status}
+          contactPhone={contactPhone}
+          onClose={() => setSelectedAd(null)}
         />
       )}
 
@@ -495,7 +763,7 @@ export function PannellumPreview({
       )}
     </div>
   );
-}
+});
 
 function findScenePlacement(levels: TourLevelPublic[], sceneId: string) {
   for (const level of levels) {

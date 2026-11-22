@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, useCallback } from "react";
+import { useEffect, useMemo, useRef, useState, useCallback } from "react";
 import { useParams, useSearchParams } from "next/navigation";
 import { add, angularDiffDeg, dirToSpherical, sphericalToDir } from "@/lib/spatial/geometry/spherical";
 import Image from "next/image";
@@ -10,7 +10,6 @@ import { useCompactCmsViewport } from "@/components/cms/useCompactCmsViewport";
 import { useConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Textarea } from "@/components/ui/textarea";
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { getS3ProxyUrl } from "@/lib/s3-utils";
 import { cmsFetch } from "@/lib/cms-fetch";
@@ -29,9 +28,7 @@ import {
   X,
   Check,
   Copy,
-  Sparkles,
   Star,
-  RotateCcw,
 } from "lucide-react";
 import { hotspotColor, hotspotLabel, HOTSPOT_SCALE_MIN, HOTSPOT_SCALE_MAX, HOTSPOT_SCALE_DEFAULT, DIRECTION_COMPASS, DIRECTION_LABELS, DIRECTION_ROTATE_DEG, type HotspotDirection } from "@/lib/hotspot-types";
 import {
@@ -65,10 +62,6 @@ import {
   isPrivacyBlurBakedInPanorama,
 } from "@/lib/privacy-blur-normalize";
 import {
-  getAiPatchHistory,
-  isAiPatchApplied,
-} from "@/lib/ai-patch-normalize";
-import {
   extractInitialViewFromCanvasData,
   mergeInitialViewIntoCanvasData,
 } from "@/lib/scene-initial-view";
@@ -76,13 +69,16 @@ import { buildWalkPathHotspots } from "@/lib/walk-path";
 import type { TourLevel, TourArea } from "@/lib/virtual-tour-structure";
 import type { SceneInitialView, TourLevelPublic } from "@/lib/tour-types";
 import { resolveSceneEntryView } from "@/lib/scene-entry-view";
+import { findSpaceHotspotPlacement, findUnitPinLabel } from "@/lib/space-hotspot-locate";
+import { concourseLayout, concourseSlot } from "@/lib/concourse-plan";
+import type { StationFloorplanData } from "@/lib/station-floorplan";
 
 import type { AddMode, HotspotItem } from "@/lib/hotspot-types";
 import {
   FACILITY_ICONS,
   type FacilityIconId,
 } from "@/lib/facility-icons";
-import { PannellumPreview } from "./PannellumPreview";
+import { PannellumPreview, type PannellumPreviewHandle, type StationPreviewFloorplan } from "./PannellumPreview";
 import {
   PannellumEditor,
   type EditorPanoramaPreviewMode,
@@ -102,8 +98,8 @@ import { SceneTargetPicker } from "./SceneTargetPicker";
 import { SceneEntryViewDialog, type SceneEntryViewSelection } from "./SceneEntryViewDialog";
 import { IncomingSceneViews } from "./IncomingSceneViews";
 import { EditorToolbar } from "./EditorToolbar";
-import StationMinimapCalibration, { type MinimapCalibration } from "@/components/cms/StationMinimapCalibration";
-import StationFloorplanEditor from "@/components/cms/StationFloorplanEditor";
+import StationMapDialog from "@/components/cms/StationMapDialog";
+import type { MinimapCalibration } from "@/components/cms/StationMinimapCalibration";
 import { SpatialAreaInspector } from "./SpatialAreaInspector";
 import { BakePrivacyBlurDialog } from "@/components/cms/BakePrivacyBlurDialog";
 import type { PrivacyBlurBakeTarget } from "@/components/cms/BakePrivacyBlurDialog";
@@ -142,6 +138,7 @@ type Station = {
   id: string;
   name: string;
   slug: string;
+  commercialContactPhone?: string | null;
 };
 
 type CommercialSpace = {
@@ -289,6 +286,8 @@ export default function VirtualTourEditorPage() {
   const [station, setStation] = useState<Station | null>(null);
   const [levels, setLevels] = useState<TourLevel[]>([]);
   const [scenes, setScenes] = useState<Scene[]>([]);
+  const [defaultSceneId, setDefaultSceneId] = useState<string | null>(null);
+  const [savingDefaultScene, setSavingDefaultScene] = useState(false);
   const { confirmDialog, confirmElement } = useConfirmDialog();
   const [stationSpaces, setStationSpaces] = useState<CommercialSpace[]>([]);
   const [savingPrimaryHotspot, setSavingPrimaryHotspot] = useState(false);
@@ -299,6 +298,9 @@ export default function VirtualTourEditorPage() {
   const [selectedBlurId, setSelectedBlurId] = useState<string | null>(null);
   const [addMode, setAddMode] = useState<AddMode>("none");
   const [isPreview, setIsPreview] = useState(false);
+  const [previewMinimapOpen, setPreviewMinimapOpen] = useState(false);
+  const [previewSelectedSpaceId, setPreviewSelectedSpaceId] = useState<string | null>(null);
+  const [previewFloorplan, setPreviewFloorplan] = useState<StationPreviewFloorplan | null>();
   const [entryViewSelection, setEntryViewSelection] = useState<SceneEntryViewSelection | null>(null);
   const [previewEntryView, setPreviewEntryView] = useState<{ sceneId: string; view: SceneInitialView } | null>(null);
   const [linkedView, setLinkedView] = useState<{ sceneId: string; view: SceneInitialView } | null>(null);
@@ -333,11 +335,6 @@ export default function VirtualTourEditorPage() {
   const [bakeBlurConfirmOpen, setBakeBlurConfirmOpen] = useState(false);
   const [editorPreviewMode, setEditorPreviewMode] =
     useState<EditorPanoramaPreviewMode>("display");
-  const [aiPatchPrompt, setAiPatchPrompt] = useState("");
-  const [bakingAiPatch, setBakingAiPatch] = useState(false);
-  const [restoringAiPatch, setRestoringAiPatch] = useState(false);
-  /** null = masih cek; false = under development (belum FAL_KEY) */
-  const [falConfigured, setFalConfigured] = useState<boolean | null>(null);
   /** Proporsi lebar:tinggi blur — seperti link di Figma */
   const [blurSizeLinked, setBlurSizeLinked] = useState(true);
 
@@ -361,6 +358,7 @@ export default function VirtualTourEditorPage() {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const creativeInputRef = useRef<HTMLInputElement>(null);
   const editorRef = useRef<PannellumEditorHandle>(null);
+  const previewRef = useRef<PannellumPreviewHandle>(null);
   /** Snapshot scene terakhir tersimpan — untuk reset perubahan lokal. */
   const savedSceneRef = useRef<Scene | null>(null);
   const historyPast = useRef<EditorSnapshot[]>([]);
@@ -372,12 +370,19 @@ export default function VirtualTourEditorPage() {
   const [canUndo, setCanUndo] = useState(false);
   const [canRedo, setCanRedo] = useState(false);
   const [showConnectionMap, setShowConnectionMap] = useState(false);
-  const [minimapCalibration, setMinimapCalibration] = useState<MinimapCalibration | null>(null);
-  const [floorplanOpen, setFloorplanOpen] = useState(false);
+  const [mapOpen, setMapOpen] = useState(false);
+  const [mapSelection, setMapSelection] = useState<MinimapCalibration | null>(null);
   const [uploadingCreative, setUploadingCreative] = useState(false);
 
   // ─── Derived ─────────────────────────────────────────────────────────────
   const currentScene = scenes[selectedSceneIndex] ?? null;
+  const currentCanvasData = currentScene?.canvasData;
+  const previewDefaultView = useMemo(() => extractInitialViewFromCanvasData(currentCanvasData), [currentCanvasData]);
+  const previewScenes = useMemo(() => scenes.map(scene => ({
+    sceneId: scene.sceneId,
+    title: scene.title,
+    initialView: extractInitialViewFromCanvasData(scene.canvasData),
+  })), [scenes]);
   const currentAreaPlacement = currentScene?.areaId ? findArea(levels, currentScene.areaId) : null;
   const currentLevel = currentScene
     ? levels.find((level) => level.id === currentScene.levelId)
@@ -444,6 +449,35 @@ export default function VirtualTourEditorPage() {
         .map((scene) => scene.sceneId),
     }))
     .filter((level) => level.areas.length > 0 || level.sceneIds.length > 0);
+
+  useEffect(() => {
+    if (!isPreview || !stationId) return;
+    const controller = new AbortController();
+    async function loadPreviewFloorplan() {
+      try {
+        const response = await cmsFetch(`/api/cms/virtual-tour/${encodeURIComponent(stationId)}/floorplan`, { signal: controller.signal });
+        if (!response.ok) throw new Error("Floorplan unavailable");
+        const result: {
+          station: { concourseLayout: string | null; assetCodePrefix?: string | null; code: string };
+          data: StationFloorplanData;
+          isActive?: boolean;
+          palette: { slots: Parameters<typeof concourseSlot>[0][]; spaces: { id: string; tenantLogoUrl: string | null }[] };
+        } = await response.json();
+        if (controller.signal.aborted) return;
+        setPreviewFloorplan({
+          layout: concourseLayout(result.station.concourseLayout),
+          prefix: result.station.assetCodePrefix ?? result.station.code,
+          slots: result.palette.slots.map(concourseSlot),
+          tenantLogoUrls: Object.fromEntries(result.palette.spaces.map(space => [space.id, space.tenantLogoUrl])),
+          floorplan: result.isActive === false ? null : result.data,
+        });
+      } catch {
+        if (!controller.signal.aborted) setPreviewFloorplan(null);
+      }
+    }
+    void loadPreviewFloorplan();
+    return () => controller.abort();
+  }, [isPreview, stationId]);
 
   function rememberSavedScene(scene: Scene | null) {
     savedSceneRef.current = scene
@@ -569,9 +603,28 @@ export default function VirtualTourEditorPage() {
       )
     : BLUR_RADIUS_MAX;
 
+  // Suntik hotspot lokal scene aktif ke dalam daftar scene agar panel arah tiba /
+  // hitungan panah masuk langsung ikut ter-refresh saat hotspot dihapus/diubah,
+  // tanpa perlu reload browser (selaras dengan CoveragePanel & ConnectionMapDialog).
+  const scenesWithLiveHotspots = currentScene
+    ? scenes.map((s) =>
+        s.sceneId === currentScene.sceneId
+          ? { ...s, hotspots: hotspotsToSave(hotspots) }
+          : s
+      )
+    : scenes;
+
+  const previewPins = isPreview ? scenesWithLiveHotspots
+    .filter(scene => scene.isActive || scene.sceneId === currentScene?.sceneId)
+    .flatMap(scene => normalizeHotspots(scene.hotspots)) : [];
+  const previewSpaces = isPreview ? stationSpaces.map(space => ({
+    ...space,
+    displayName: space.status === "TERISI" ? findUnitPinLabel(previewPins, space.code) || space.name : space.name,
+  })) : [];
+
   // Incoming connections: berapa banyak scene lain yang menautkan ke tiap sceneId
   const incomingMap = new Map<string, number>();
-  for (const s of scenes) {
+  for (const s of scenesWithLiveHotspots) {
     for (const h of s.hotspots ?? []) {
       if (h.type === "scene" && h.sceneId) {
         incomingMap.set(h.sceneId, (incomingMap.get(h.sceneId) ?? 0) + 1);
@@ -584,10 +637,11 @@ export default function VirtualTourEditorPage() {
   // ─── Load data ───────────────────────────────────────────────────────────
   async function load(keepIndex?: number, openLinkedScene = false) {
     const timestamp = Date.now();
-    const [stRes, structRes, spRes] = await Promise.all([
+    const [stRes, structRes, spRes, defaultSceneRes] = await Promise.all([
       cmsFetch(`/api/cms/stations/${stationId}?_t=${timestamp}`),
       cmsFetch(`/api/cms/virtual-tour/${stationId}/structure?_t=${timestamp}`),
       cmsFetch(`/api/cms/spaces/station/${stationId}?_t=${timestamp}`),
+      cmsFetch(`/api/cms/virtual-tour/${stationId}/default-scene?_t=${timestamp}`),
     ]);
 
     if (!structRes.ok) {
@@ -603,7 +657,14 @@ export default function VirtualTourEditorPage() {
     const spData: CommercialSpace[] = spRes.ok ? await spRes.json() : [];
 
     if (stData) {
-      setStation({ id: stData.id, name: stData.name, slug: stData.slug });
+      setStation({ id: stData.id, name: stData.name, slug: stData.slug, commercialContactPhone: stData.commercialContactPhone });
+    }
+    if (defaultSceneRes.ok) {
+      const defaultSceneData = await defaultSceneRes.json().catch(() => null);
+      const dsId = defaultSceneData?.data?.defaultSceneId;
+      setDefaultSceneId(typeof dsId === "string" ? dsId : null);
+    } else {
+      setDefaultSceneId(null);
     }
     setLevels(lvData);
     setScenes(scData);
@@ -662,22 +723,6 @@ export default function VirtualTourEditorPage() {
     return () => window.clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [stationId, linkedSceneId, unitCode, linkedSpatialId, linkedYaw, linkedPitch]);
-
-  useEffect(() => {
-    let cancelled = false;
-    void (async () => {
-      try {
-        const res = await cmsFetch("/api/cms/fal-status");
-        const data = await res.json().catch(() => ({}));
-        if (!cancelled) setFalConfigured(Boolean(res.ok && data.configured));
-      } catch {
-        if (!cancelled) setFalConfigured(false);
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, []);
 
   // ─── Scene selection ─────────────────────────────────────────────────────
   function selectScene(index: number) {
@@ -837,12 +882,20 @@ export default function VirtualTourEditorPage() {
   }, [pushHistory]);
 
   function previewNavigateScene(sceneId: string, entryView?: SceneInitialView) {
+    if (!scenes.some(scene => scene.sceneId === sceneId)) return;
+    if (sceneId === currentScene?.sceneId) {
+      if (entryView && !previewRef.current?.lookAt(entryView)) {
+        setPreviewEntryView({ sceneId, view: entryView });
+      }
+      return;
+    }
     setPreviewEntryView(entryView ? { sceneId, view: entryView } : null);
     const updatedScenes = scenes.map((s, i) =>
       i === selectedSceneIndex
         ? {
             ...s,
             hotspots: hotspotsToSave(hotspots),
+            spatialEntities: spatialEntitiesToSave(spatialEntities),
             canvasData: sceneCanvasWithBlurs(s, privacyBlurs),
           }
         : s
@@ -853,8 +906,28 @@ export default function VirtualTourEditorPage() {
     setSelectedSceneIndex(idx);
     setHotspots(sceneToHotspots(updatedScenes[idx]));
     setPrivacyBlurs(sceneToPrivacyBlurs(updatedScenes[idx]));
+    setSpatialEntities(normalizeSpatialEntities(updatedScenes[idx].spatialEntities, sceneId));
     setSelectedHotspotId(null);
     setSelectedBlurId(null);
+  }
+
+  function focusPreviewSpace(spaceId: string) {
+    const space = stationSpaces.find(item => item.id === spaceId);
+    if (!space) return;
+    const target = findSpaceHotspotPlacement(
+      scenesWithLiveHotspots.filter(scene => scene.isActive || scene.sceneId === currentScene?.sceneId).map(scene => ({
+        id: scene.sceneId,
+        title: scene.title,
+        panoramaUrl: scene.panoramaUrl,
+        hotspots: normalizeHotspots(scene.hotspots),
+        spatialEntities: spatialEnabled
+          ? scene.sceneId === currentScene?.sceneId ? spatialEntities : normalizeSpatialEntities(scene.spatialEntities, scene.sceneId)
+          : [],
+      })),
+      space.code,
+      parsePrimaryUnitHotspot(space.primaryHotspot),
+    );
+    if (target) previewNavigateScene(target.sceneId, { yaw: target.yaw, pitch: target.pitch });
   }
 
   const handleHotspotMove = useCallback((id: string, yaw: number, pitch: number) => {
@@ -1156,112 +1229,32 @@ export default function VirtualTourEditorPage() {
     return false;
   }
 
-  // ─── AI patch (Fal FLUX Kontext) dari sudut kamera editor ─────────────────
-  async function bakeAiPatchToPanorama() {
-    if (!currentScene?.panoramaUrl || isPreview) return;
-    if (falConfigured !== true) {
-      showToast("err", "AI Patch masih under development — Fal belum terhubung");
-      return;
-    }
-    const prompt = aiPatchPrompt.trim();
-    if (prompt.length < 3) {
-      showToast("err", "Isi deskripsi patch AI (minimal 3 karakter)");
-      return;
-    }
-    const view = editorRef.current?.getView();
-    if (!view || !Number.isFinite(view.yaw) || !Number.isFinite(view.pitch)) {
-      showToast("err", "Viewer editor belum siap — arahkan kamera dulu");
-      return;
-    }
-    if (
-      !(await confirmDialog({
-        title: "Bake patch AI ke panorama?",
-        description: "Patch AI akan mengubah piksel panorama di sudut kamera saat ini (placeholder sementara). Master pra-AI disimpan untuk restore.",
-        confirmLabel: "Ya, Generate Patch",
-      }))
-    ) {
-      return;
-    }
-
-    setBakingAiPatch(true);
+  // ─── Save default scene (scene awal saat tour dibuka) ────────────────────
+  async function saveDefaultScene(sceneId: string | null) {
+    if (savingDefaultScene) return;
+    setSavingDefaultScene(true);
     try {
       const res = await cmsFetch(
-        `/api/cms/virtual-tour/${stationId}/${currentScene.sceneId}/bake-ai-patch`,
+        `/api/cms/virtual-tour/${stationId}/default-scene`,
         {
-          method: "POST",
+          method: "PUT",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            prompt,
-            yaw: view.yaw,
-            pitch: view.pitch,
-            hfov: view.hfov || 100,
-          }),
+          body: JSON.stringify({ sceneId }),
         }
       );
-      const data = await res.json().catch(() => ({}));
-      if (res.ok) {
-        const opt = data.optimization as { panorama?: string; patch?: string } | undefined;
-        showToast(
-          "ok",
-          opt?.panorama
-            ? `Patch AI dibake (${opt.panorama}${opt.patch ? `, crop ${opt.patch}` : ""})`
-            : "Patch AI dibake ke panorama"
-        );
-        setHasUnsaved(false);
-        load(selectedSceneIndex);
-      } else if (data.code === "FAL_KEY_MISSING") {
-        showToast("err", "FAL_KEY belum di .env server — hubungkan Fal dulu");
-      } else if (data.code === "FAL_BILLING") {
-        showToast("err", data.error ?? "Kredit Fal habis / akun terkunci");
-      } else {
-        showToast("err", data.error ?? "Gagal generate patch AI");
+      const result = await res.json().catch(() => null);
+      if (!res.ok) {
+        showToast("err", result?.error ?? "Gagal menyimpan scene awal.");
+        return;
       }
+      setDefaultSceneId(sceneId);
+      showToast("ok", sceneId
+        ? "Scene awal virtual tour disimpan."
+        : "Scene awal dikembalikan ke urutan default.");
     } catch {
-      showToast("err", "Error jaringan saat generate AI");
+      showToast("err", "Error jaringan");
     } finally {
-      setBakingAiPatch(false);
-    }
-  }
-
-  async function restoreAiPatchMaster() {
-    if (!currentScene?.panoramaUrl || isPreview) return;
-    if (!isAiPatchApplied(currentScene.canvasData)) {
-      showToast("err", "Belum ada patch AI untuk di-restore");
-      return;
-    }
-    if (
-      !(await confirmDialog({
-        title: "Kembalikan panorama ke master sebelum patch AI?",
-        description: "Perubahan AI akan hilang.",
-        confirmLabel: "Ya, Restore Master",
-        destructive: true,
-      }))
-    ) {
-      return;
-    }
-
-    setRestoringAiPatch(true);
-    try {
-      const res = await cmsFetch(
-        `/api/cms/virtual-tour/${stationId}/${currentScene.sceneId}/bake-ai-patch`,
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ action: "restore" }),
-        }
-      );
-      const data = await res.json().catch(() => ({}));
-      if (res.ok) {
-        showToast("ok", "Panorama dikembalikan ke master pra-AI");
-        setHasUnsaved(false);
-        load(selectedSceneIndex);
-      } else {
-        showToast("err", data.error ?? "Gagal restore master pra-AI");
-      }
-    } catch {
-      showToast("err", "Error jaringan saat restore");
-    } finally {
-      setRestoringAiPatch(false);
+      setSavingDefaultScene(false);
     }
   }
 
@@ -2077,18 +2070,26 @@ export default function VirtualTourEditorPage() {
     );
   }
 
-  function openMinimap() {
-    if (!currentScene?.levelId) {
-      showToast("err", "Simpan penempatan scene pada lantai terlebih dahulu.");
-      return;
-    }
+  function openMap() {
     const view = editorRef.current?.getView();
-    setMinimapCalibration({
-      sceneId: currentScene.sceneId,
-      levelId: currentScene.levelId,
-      sceneTitle: currentScene.title,
-      yaw: view && Number.isFinite(view.yaw) ? view.yaw : null,
-    });
+    setMapSelection(currentScene && currentLevel
+      ? {
+          sceneId: currentScene.sceneId,
+          levelId: currentLevel.id,
+          sceneTitle: currentScene.title,
+          panorama: {
+            id: currentScene.sceneId,
+            title: currentScene.title,
+            panoramaUrl: currentScene.panoramaUrl,
+            multiResProfiles: extractMultiResProfilesFromCanvasData(currentScene.canvasData) ?? undefined,
+            hotspots: [],
+            initialView: view && Number.isFinite(view.yaw)
+              ? view
+              : extractInitialViewFromCanvasData(currentScene.canvasData) ?? undefined,
+          },
+        }
+      : null);
+    setMapOpen(true);
   }
 
   return (
@@ -2119,11 +2120,32 @@ export default function VirtualTourEditorPage() {
         onUndo={undo}
         onRedo={redo}
         onOpenConnectionMap={() => setShowConnectionMap(true)}
-        onOpenFloorplan={!isPreview && station ? () => setFloorplanOpen(true) : undefined}
-        onOpenMinimap={!isPreview && currentScene?.panoramaUrl && station
-          ? openMinimap : undefined}
+        onOpenFloorplan={!isPreview && station ? openMap : undefined}
         onTogglePreview={() => {
-          setPreviewEntryView(null);
+          const sceneId = currentScene?.sceneId;
+          const view = isPreview
+            ? previewRef.current?.getView()
+            : editorRef.current?.getView();
+          const handoff =
+            sceneId && view && Number.isFinite(view.yaw) && Number.isFinite(view.pitch)
+              ? {
+                  sceneId,
+                  view: {
+                    yaw: view.yaw,
+                    pitch: view.pitch,
+                    hfov: Number.isFinite(view.hfov) ? view.hfov : undefined,
+                  } satisfies SceneInitialView,
+                }
+              : null;
+          if (isPreview) {
+            if (handoff) setLinkedView(handoff);
+            setPreviewEntryView(null);
+            setPreviewMinimapOpen(false);
+            setPreviewSelectedSpaceId(null);
+            setPreviewFloorplan(undefined);
+          } else if (handoff) {
+            setPreviewEntryView(handoff);
+          }
           setIsPreview((p) => !p);
           setAddMode("none");
         }}
@@ -2204,19 +2226,28 @@ export default function VirtualTourEditorPage() {
           {currentScene ? (
             isPreview ? (
               <PannellumPreview
+                ref={previewRef}
                 key={`preview-${currentScene.sceneId}-${hotspots.length}-${privacyBlurs.length}-${spatialEntities.length}`}
                 panoramaUrl={currentScene.panoramaUrl}
                 hotspots={hotspots}
                 privacyBlurs={privacyBlurs}
                 sceneId={currentScene.sceneId}
                 sceneName={currentScene.title}
-                scenes={scenes.map((s) => ({ sceneId: s.sceneId, title: s.title, initialView: extractInitialViewFromCanvasData(s.canvasData) }))}
+                stationId={stationId}
+                levelId={currentLevel?.id}
+                levelLabel={currentLevel?.label}
+                minimapOpen={previewMinimapOpen}
+                onMinimapOpenChange={setPreviewMinimapOpen}
+                stationPreview={{ slug: station?.slug, contactPhone: station?.commercialContactPhone,
+                  floorplan: previewFloorplan, selectedSpaceId: previewSelectedSpaceId,
+                  onSelect: setPreviewSelectedSpaceId, onFocusSpace: focusPreviewSpace }}
+                scenes={previewScenes}
                 levels={previewLevels}
-                spaces={stationSpaces}
+                spaces={previewSpaces}
                 spatialEntities={spatialEnabled ? spatialEntities : []}
                 stationName={station?.name ?? ""}
                 onSceneNavigate={previewNavigateScene}
-                initialView={previewEntryView?.sceneId === currentScene.sceneId ? previewEntryView.view : extractInitialViewFromCanvasData(currentScene.canvasData)}
+                initialView={previewEntryView?.sceneId === currentScene.sceneId ? previewEntryView.view : previewDefaultView}
               />
             ) : (
               /* Edit — Pannellum 3D statis (no auto-rotate), klik untuk pasang hotspot */
@@ -2495,7 +2526,27 @@ export default function VirtualTourEditorPage() {
                     </Button>
                   </div>
 
-                  <IncomingSceneViews key={currentScene.sceneId} destination={currentScene} scenes={scenes} outgoingHotspots={hotspots}
+                  <div className="space-y-1.5 border-t border-[var(--work-line)] pt-2.5">
+                    <Label className="text-xs text-[var(--work-text)]">Scene awal virtual tour</Label>
+                    <select
+                      value={defaultSceneId ?? ""}
+                      disabled={savingDefaultScene}
+                      onChange={(e) => void saveDefaultScene(e.target.value || null)}
+                      className="w-full bg-[var(--work-surface)] border border-[var(--work-line)] rounded-md h-8 px-2 text-sm text-[var(--work-text)] disabled:opacity-50"
+                    >
+                      <option value="">Ikuti urutan scene</option>
+                      {scenes.map((scene) => (
+                        <option key={scene.sceneId} value={scene.sceneId}>
+                          {scene.title}
+                        </option>
+                      ))}
+                    </select>
+                    <p className="text-[10px] text-[var(--work-muted)]">
+                      Scene yang langsung tampil saat pengunjung membuka virtual tour stasiun ini.
+                    </p>
+                  </div>
+
+                  <IncomingSceneViews key={currentScene.sceneId} destination={currentScene} scenes={scenesWithLiveHotspots} outgoingHotspots={hotspots}
                     endpoint={`/api/cms/virtual-tour/${encodeURIComponent(stationId)}/arrival-views`} disabled={isPreview || saving}
                     onSaved={(sourceId, savedHotspots, hasOverride) => {
                       setScenes(previous => previous.map(scene => scene.sceneId === sourceId ? { ...scene, hotspots: savedHotspots } : scene));
@@ -2581,163 +2632,6 @@ export default function VirtualTourEditorPage() {
                         disabled={uploading}
                       />
                     </label>
-                  </div>
-
-                  {/* AI patch / virtual tenant placeholder */}
-                  <div
-                    className={`rounded-lg border p-3 space-y-2.5 ${
-                      falConfigured === false
-                        ? "border-amber-900/40 bg-[var(--work-warning-soft)]/15"
-                        : "border-emerald-900/50 bg-[var(--work-success-soft)]/20"
-                    }`}
-                  >
-                    <div className="flex items-center gap-2 flex-wrap">
-                      <Sparkles
-                        className={`h-3.5 w-3.5 shrink-0 ${
-                          falConfigured === false ? "text-amber-400" : "text-emerald-400"
-                        }`}
-                      />
-                      <h4
-                        className={`text-[11px] font-semibold uppercase tracking-wider ${
-                          falConfigured === false ? "text-amber-300/90" : "text-[var(--work-success)]/90"
-                        }`}
-                      >
-                        AI Patch (Fal)
-                      </h4>
-                      {falConfigured === false && (
-                        <span className="rounded px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wide bg-amber-900/50 text-amber-200 border border-amber-700/40">
-                          Under development
-                        </span>
-                      )}
-                      {falConfigured === true && (
-                        <span className="rounded px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wide bg-emerald-900/50 text-[var(--work-success)] border border-emerald-700/40">
-                          Ready
-                        </span>
-                      )}
-                    </div>
-
-                    {falConfigured === false ? (
-                      <div className="rounded-md border border-amber-200 bg-[var(--work-subtle)]/40 px-2.5 py-2 space-y-1">
-                        <p className="text-[11px] text-amber-200/95 font-medium">
-                          Fitur masih under development
-                        </p>
-                        <p className="text-[10px] leading-relaxed text-[var(--work-muted)]">
-                          Pipeline CMS sudah siap, tetapi Fal API belum terhubung (`FAL_KEY`).
-                          Generate akan aktif setelah key diisi di server dan app di-restart.
-                        </p>
-                      </div>
-                    ) : (
-                      <p className="text-[10px] leading-relaxed text-[var(--work-muted)]">
-                        Arahkan kamera ke area kosong / belum reshoot, tulis instruksi, lalu generate.
-                        Hasil = placeholder sementara; restore mengembalikan master pra-AI.
-                      </p>
-                    )}
-
-                    {(() => {
-                      const history = getAiPatchHistory(currentScene.canvasData);
-                      const applied = isAiPatchApplied(currentScene.canvasData);
-                      if (!applied && history.length === 0) return null;
-                      const last = history[history.length - 1];
-                      return (
-                        <div className="rounded-md border border-emerald-900/40 bg-[var(--work-subtle)]/50 px-2 py-1.5 text-[10px] text-[var(--work-muted)] space-y-0.5">
-                          {applied && last ? (
-                            <>
-                              <p className="text-emerald-400/90 font-medium">Patch AI aktif</p>
-                              <p className="line-clamp-2">{last.prompt}</p>
-                              <p className="font-mono text-[var(--work-muted)]">
-                                yaw {last.yaw.toFixed(1)}° · pitch {last.pitch.toFixed(1)}° · hfov{" "}
-                                {last.hfov.toFixed(0)}°
-                              </p>
-                            </>
-                          ) : (
-                            <p>Riwayat patch: {history.length} entri</p>
-                          )}
-                        </div>
-                      );
-                    })()}
-                    <div>
-                      <Label className="text-xs text-[var(--work-muted)] mb-1.5 block">Instruksi edit</Label>
-                      <Textarea
-                        value={aiPatchPrompt}
-                        onChange={(e) => setAiPatchPrompt(e.target.value)}
-                        placeholder={
-                          falConfigured === false
-                            ? "Menunggu koneksi Fal API…"
-                            : 'Contoh: "Isi dinding kosong ini dengan booth kopi modern minimalis 3x3 m, neon box, pencahayaan warm white"'
-                        }
-                        className="min-h-[72px] bg-[var(--work-surface)] border-[var(--work-line)] text-[var(--work-text)] text-xs resize-y"
-                        disabled={
-                          falConfigured !== true ||
-                          bakingAiPatch ||
-                          restoringAiPatch ||
-                          isPreview ||
-                          !currentScene.panoramaUrl
-                        }
-                      />
-                    </div>
-                    <div className="flex flex-col gap-1.5">
-                      <Button
-                        type="button"
-                        size="sm"
-                        className="h-8 w-full text-xs bg-emerald-700 hover:bg-emerald-600 text-white disabled:opacity-50"
-                        disabled={
-                          falConfigured !== true ||
-                          bakingAiPatch ||
-                          restoringAiPatch ||
-                          isPreview ||
-                          !currentScene.panoramaUrl ||
-                          aiPatchPrompt.trim().length < 3
-                        }
-                        onClick={() => void bakeAiPatchToPanorama()}
-                      >
-                        {bakingAiPatch ? (
-                          <>
-                            <Loader2 className="h-3 w-3 animate-spin mr-1.5" />
-                            Generating…
-                          </>
-                        ) : falConfigured === false ? (
-                          <>
-                            <Sparkles className="h-3 w-3 mr-1.5" />
-                            Belum tersedia
-                          </>
-                        ) : falConfigured === null ? (
-                          <>
-                            <Loader2 className="h-3 w-3 animate-spin mr-1.5" />
-                            Cek status Fal…
-                          </>
-                        ) : (
-                          <>
-                            <Sparkles className="h-3 w-3 mr-1.5" />
-                            Generate dari sudut kamera
-                          </>
-                        )}
-                      </Button>
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="outline"
-                        className="h-7 w-full text-[10px] border-[var(--work-line)] text-[var(--work-muted)]"
-                        disabled={
-                          bakingAiPatch ||
-                          restoringAiPatch ||
-                          isPreview ||
-                          !isAiPatchApplied(currentScene.canvasData)
-                        }
-                        onClick={() => void restoreAiPatchMaster()}
-                      >
-                        {restoringAiPatch ? (
-                          <>
-                            <Loader2 className="h-3 w-3 animate-spin mr-1" />
-                            Restore…
-                          </>
-                        ) : (
-                          <>
-                            <RotateCcw className="h-3 w-3 mr-1" />
-                            Restore master pra-AI
-                          </>
-                        )}
-                      </Button>
-                    </div>
                   </div>
                 </div>
               </section>
@@ -3939,20 +3833,14 @@ export default function VirtualTourEditorPage() {
           showToast("ok", "Arah tiba diterapkan. Klik Simpan untuk menyimpan koneksi.");
         }}
       />}
-      {minimapCalibration && (
-        <StationMinimapCalibration stationId={stationId} selection={minimapCalibration}
-          onClose={() => setMinimapCalibration(null)} onSave={() => {
-            setMinimapCalibration(null);
-            showToast("ok", "Minimap disimpan.");
-          }} />
-      )}
-      {floorplanOpen && (
-        <StationFloorplanEditor
-          stationId={stationId}
-          open={floorplanOpen}
-          onClose={() => setFloorplanOpen(false)}
-        />
-      )}
+      <StationMapDialog
+        stationId={stationId}
+        open={mapOpen}
+        stationName={station?.name}
+        minimapSelection={mapSelection}
+        onMinimapSaved={() => showToast("ok", "Minimap disimpan.")}
+        onClose={() => setMapOpen(false)}
+      />
       <ConnectionMapDialog
         open={showConnectionMap}
         onClose={() => setShowConnectionMap(false)}

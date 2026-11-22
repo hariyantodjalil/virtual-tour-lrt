@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
+import type { SpaceStatus, SpaceType } from "@prisma/client";
 import { requireRole } from "@/lib/auth";
 import { parseJsonRequest } from "@/lib/api-validation";
 import { prisma } from "@/lib/prisma";
@@ -21,6 +22,7 @@ export async function GET(request: NextRequest, { params }: Context) {
   const { stationId } = await params;
   const levelId = request.nextUrl.searchParams.get("level");
   const sceneId = request.nextUrl.searchParams.get("scene");
+  const includeUnitPlacements = request.nextUrl.searchParams.get("viewfinder") === "1";
   const level = levelId ? await prisma.virtualTourLevel.findFirst({
     where: { id: levelId, stationId },
     select: {
@@ -35,12 +37,96 @@ export async function GET(request: NextRequest, { params }: Context) {
   }) : null;
   if (!level) return NextResponse.json({ error: "Lantai tidak ditemukan." }, { status: 404 });
   const { floorplan } = level.station;
-  const dbLayers = floorplan ? floorplan.isActive ? parseStationFloorplanData(floorplan.data).floorPlans : [] : undefined;
+  const parsedFloorplan = floorplan?.isActive ? parseStationFloorplanData(floorplan.data) : undefined;
+  const dbLayers = parsedFloorplan?.floorPlans ?? (floorplan ? [] : undefined);
   const assets = minimapAssets(level.station.slug, dbLayers, levelId ?? undefined);
   const positions = parseMinimapConfig(level.minimap)?.positionsBySource ?? {};
+  const selectedAsset = resolveStationMinimap(level.station.slug, level, dbLayers)?.asset;
+  const placements = includeUnitPlacements
+    ? (parsedFloorplan?.placedAssets ?? []).filter((asset) =>
+        asset.kind === "space"
+        || asset.kind === "tenant"
+        || asset.kind === "slot_marker"
+        || asset.kind === "vending"
+      )
+    : [];
+  const slotIds = placements.flatMap((asset) => (asset.kind === "slot_marker" ? [asset.slotId] : []));
+  const slots = slotIds.length
+    ? await prisma.concourseSlot.findMany({
+        where: { stationId, id: { in: slotIds } },
+        select: { id: true, spaceId: true },
+      })
+    : [];
+  const spaceIds = [
+    ...new Set(
+      placements.flatMap((asset) => {
+        if (asset.kind === "space" || asset.kind === "tenant") return [asset.spaceId];
+        if (asset.kind === "slot_marker") {
+          const spaceId = slots.find((slot) => slot.id === asset.slotId)?.spaceId;
+          return spaceId ? [spaceId] : [];
+        }
+        return [];
+      }),
+    ),
+  ];
+  const spaces = spaceIds.length
+    ? await prisma.commercialSpace.findMany({
+        where: { stationId, id: { in: spaceIds } },
+        select: { id: true, name: true, type: true, status: true },
+      })
+    : [];
+  const spaceById = new Map(spaces.map((space) => [space.id, space]));
+  const unitPlacements = placements.flatMap<{
+    id: string;
+    spaceId: string | null;
+    layerId: string;
+    x: number;
+    y: number;
+    kind: (typeof placements)[number]["kind"];
+    rotation: number;
+    name: string;
+    spaceType: SpaceType;
+    status: SpaceStatus;
+  }>((asset) => {
+    const spaceId =
+      asset.kind === "space" || asset.kind === "tenant"
+        ? asset.spaceId
+        : asset.kind === "slot_marker"
+          ? slots.find((slot) => slot.id === asset.slotId)?.spaceId
+          : undefined;
+    if (asset.kind === "vending") {
+      return [{
+        id: asset.id,
+        spaceId: null,
+        layerId: asset.floorPlanId,
+        x: asset.x,
+        y: asset.y,
+        kind: asset.kind,
+        rotation: asset.rotation,
+        name: asset.label?.trim() || "Vending",
+        spaceType: "VENDING",
+        status: "TERISI",
+      }];
+    }
+    const space = spaceId ? spaceById.get(spaceId) : undefined;
+    if (!spaceId || !space) return [];
+    return [{
+      id: asset.id,
+      spaceId,
+      layerId: asset.floorPlanId,
+      x: asset.x,
+      y: asset.y,
+      kind: asset.kind,
+      rotation: asset.rotation,
+      name: space.name,
+      spaceType: space.type,
+      status: space.status,
+    }];
+  });
   return NextResponse.json({
     assets,
-    selectedSourceKey: resolveStationMinimap(level.station.slug, level, dbLayers)?.asset.sourceKey ?? null,
+    selectedSourceKey: selectedAsset?.sourceKey ?? null,
+    ...(includeUnitPlacements ? { selectedLayerId: selectedAsset?.layerId ?? null, unitPlacements } : {}),
     pointBySource: Object.fromEntries(assets.map(asset => [
       asset.sourceKey, sceneId && Object.hasOwn(positions[asset.sourceKey] ?? {}, sceneId)
         ? positions[asset.sourceKey][sceneId] : null,

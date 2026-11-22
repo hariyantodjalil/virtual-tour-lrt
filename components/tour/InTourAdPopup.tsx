@@ -1,110 +1,101 @@
 "use client";
 
-import { useTourLanguage } from "@/components/tour/TourLanguageProvider";
 import Image from "next/image";
-import { createPortal } from "react-dom";
-import { Megaphone, MessageCircle, X } from "lucide-react";
-import { getS3ProxyUrl } from "@/lib/s3-utils";
-import { getWhatsAppUrl } from "@/lib/utils";
+import { CalendarDays, ImageIcon, MapPin, MessageCircle, Store } from "lucide-react";
+import { useTourLanguage } from "@/components/tour/TourLanguageProvider";
 import { useCommercialProfile } from "@/components/commercial/CommercialProfileProvider";
+import MobileTourSheet from "./MobileTourSheet";
+import { SPACE_STATUS_LABELS } from "@/lib/commercial-pipeline";
+import { resolvePublicAssetUrl, shouldUnoptimizeImage } from "@/lib/s3-utils";
+import type { SpaceAvailabilityStatus } from "@/lib/space-availability";
+import { getWhatsAppUrl } from "@/lib/utils";
 
 type Props = {
   title: string;
   creativeTitle?: string;
   creativeUrl?: string;
+  photoUrl?: string | null;
   spaceCode?: string;
+  assetCode?: string;
   spaceName?: string;
   brandName?: string;
   stationName: string;
+  location?: string;
+  status?: SpaceAvailabilityStatus;
   contactPhone?: string;
   onClose: () => void;
 };
 
 export default function InTourAdPopup({
-  title,
-  creativeTitle,
-  creativeUrl,
-  spaceCode,
-  spaceName,
-  brandName,
-  stationName,
-  contactPhone,
-  onClose,
+  title, creativeTitle, creativeUrl, photoUrl, spaceCode, assetCode, spaceName, brandName,
+  stationName, location, status, contactPhone, onClose,
 }: Props) {
   const { t, content } = useTourLanguage();
-  const commercialProfile = useCommercialProfile();
-  const resolvedContactPhone =
-    contactPhone || commercialProfile.whatsappNumber;
-  const displayTitle = creativeTitle || title || spaceName || "Media Iklan";
-  const waMessage = t("Halo, saya tertarik dengan slot media iklan{code} di Stasiun {station}. Mohon informasi lebih lanjut.", { code: spaceCode ? ` ${spaceCode}` : "", station: stationName });
-  const waUrl = getWhatsAppUrl(resolvedContactPhone, waMessage);
-  const imageSrc = creativeUrl ? getS3ProxyUrl(creativeUrl) : null;
+  const profile = useCommercialProfile();
+  const displayTitle = content(creativeTitle?.trim() || title.trim() || spaceName?.trim() || t("Media Iklan"));
+  const displayCode = assetCode || spaceCode;
+  const imageSrc = resolvePublicAssetUrl(photoUrl?.trim() || creativeUrl?.trim() || "");
+  const phone = contactPhone || profile.whatsappNumber;
+  const waUrl = /\d/.test(phone) ? getWhatsAppUrl(phone, t(
+    "Halo, saya tertarik dengan slot media iklan{code} di Stasiun {station}. Mohon informasi lebih lanjut.",
+    { code: spaceCode ? ` ${spaceCode}` : "", station: stationName },
+  )) : null;
+  const place = location ? `${content(stationName)} · ${content(location)}` : content(stationName);
+  const statusStyle = status === "TERSEDIA"
+    ? "border-emerald-200 bg-emerald-50 text-emerald-800"
+    : status === "TERISI" ? "border-red-200 bg-red-50 text-red-800" : "border-slate-200 bg-slate-50 text-slate-700";
+  const details = [
+    { label: t("Lokasi"), icon: MapPin, value: place },
+    { label: t("Penyewa:"), icon: Store, value: brandName },
+    { label: t("Ketersediaan"), icon: CalendarDays, value: status && t(SPACE_STATUS_LABELS[status]), badge: statusStyle },
+  ];
 
-  if (typeof document === "undefined") return null;
-
-  return createPortal(
-    <div className="fixed inset-0 z-[80] flex items-end justify-center bg-[#1C0A0E]/65 p-3 sm:items-center sm:p-6">
-      <div className="tour-panel-in relative w-full max-w-md overflow-hidden rounded-2xl border border-[color:rgb(255_214_218_/_0.14)] bg-[#3A161C] shadow-[0_24px_60px_rgba(28,10,14,0.55)]">
-        <button
-          type="button"
-          onClick={onClose}
-          aria-label={t("Tutup detail media")}
-          className="absolute right-3 top-3 z-10 rounded-full bg-[#1C0A0E]/70 p-1.5 text-[#F8ECEE]/80 hover:bg-[#1C0A0E]"
-        >
-          <X className="h-4 w-4" />
-        </button>
-
-        {imageSrc ? (
-          <div className="relative h-48 w-full">
-            <Image
-              src={imageSrc}
-              alt={content(displayTitle)}
-              fill
-              className="object-cover"
-              sizes="(max-width: 448px) 100vw, 448px"
-            />
-          </div>
-        ) : (
-          <div className="flex h-36 items-center justify-center bg-gradient-to-br from-[#1C0A0E] to-[#3A161C]">
-            <Megaphone className="h-10 w-10 text-[#E31E2D]/80" />
-          </div>
-        )}
-
-        <div className="space-y-3 p-5">
-          <div>
-            <p className="font-display text-[10px] font-semibold uppercase tracking-[0.18em] text-[#E31E2D]">
-              {t("Media Iklan")}
-            </p>
-            <h3 className="mt-1 font-display text-lg font-semibold text-[#F8ECEE]">{content(displayTitle)}</h3>
-            {brandName && (
-              <p className="mt-0.5 text-sm text-[#C4A8AD]">
-                {t("Tenant:")} <span className="font-semibold text-white">{brandName}</span>
-              </p>
-            )}
-            {(spaceCode || spaceName) && (
-              <p className="mt-1 text-xs text-[#C4A8AD]/70">
-                {spaceCode}
-                {spaceName ? ` · ${content(spaceName)}` : ""}
-              </p>
-            )}
-          </div>
-
-          <p className="text-sm text-[#F8ECEE]/70">
-            {t("Slot media di Stasiun {station}. Hubungi {team} untuk ketersediaan dan paket penempatan.", { station: stationName, team: content(commercialProfile.teamName) })}
-          </p>
-
-          <a
-            href={waUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="inline-flex h-10 w-full items-center justify-center rounded-full bg-[#25D366] px-4 font-display text-sm font-semibold text-white hover:bg-[#1ebe57]"
-          >
-            <MessageCircle className="mr-2 h-4 w-4" />
-            {t("Tanya via WhatsApp")}
+  return (
+    <MobileTourSheet title={t("Detail media iklan")} subtitle={displayTitle} size="detail" onClose={onClose}
+      footer={waUrl && (
+        <div className="flex justify-end">
+          <a href={waUrl} target="_blank" rel="noopener noreferrer"
+            className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-lg border border-slate-300 bg-white px-4 py-2.5 text-sm font-medium text-slate-800 transition hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#E31E2D] sm:w-auto sm:min-w-[10.5rem]">
+            <MessageCircle aria-hidden="true" className="size-4 shrink-0" />
+            {t("WhatsApp Tim")}
           </a>
         </div>
+      )}>
+      <div className="grid min-h-0 flex-1 grid-cols-1 overflow-y-auto overscroll-contain lg:grid-cols-2 lg:overflow-hidden">
+        <section aria-label={displayTitle} className="min-w-0 border-b border-slate-100 px-4 py-4 sm:px-6 lg:overflow-y-auto lg:overscroll-contain lg:border-r lg:border-b-0 lg:px-7 lg:py-6">
+          {displayCode && <p className="mb-4 text-2xl leading-tight font-semibold tracking-tight text-slate-900 [overflow-wrap:anywhere] lg:text-[1.75rem]">
+            {displayCode}
+          </p>}
+          <div className="relative aspect-[4/3] overflow-hidden rounded-2xl bg-slate-100">
+            {imageSrc ? (
+              <Image src={imageSrc} alt={displayTitle} fill className={photoUrl?.trim() ? "object-cover" : "object-contain"}
+                sizes="(max-width: 1023px) 100vw, 520px" unoptimized={shouldUnoptimizeImage(imageSrc)} />
+            ) : (
+              <div className="flex h-full items-center justify-center text-slate-400">
+                <ImageIcon aria-hidden="true" className="size-10 opacity-50" />
+              </div>
+            )}
+          </div>
+        </section>
+        <section className="min-w-0 px-4 py-4 sm:px-6 lg:overflow-y-auto lg:overscroll-contain lg:px-7 lg:py-6">
+          <h2 className="text-base font-semibold text-slate-900">{t("Informasi Media Iklan")}</h2>
+          <dl className="mt-1">
+            {details.map(({ label, icon: Icon, value, badge }) => value && (
+              <div key={label} className="flex items-start gap-3 border-b border-slate-100 py-4 last:border-b-0">
+                <div aria-hidden="true" className="mt-0.5 flex size-10 shrink-0 items-center justify-center rounded-full border border-slate-200 text-slate-600">
+                  <Icon className="size-4" />
+                </div>
+                <div className="min-w-0 flex-1">
+                  <dt className="text-sm text-slate-600">{label}</dt>
+                  <dd className="mt-1.5 text-sm font-semibold text-slate-900 [overflow-wrap:anywhere]">
+                    {badge ? <span className={`inline-flex rounded-full border px-2.5 py-1 text-xs ${badge}`}>{value}</span> : value}
+                  </dd>
+                </div>
+              </div>
+            ))}
+          </dl>
+        </section>
       </div>
-    </div>,
-    document.body
+    </MobileTourSheet>
   );
 }

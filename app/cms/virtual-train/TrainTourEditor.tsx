@@ -67,7 +67,7 @@ import {
   type EditorPanoramaPreviewMode,
   type PannellumEditorHandle,
 } from "../virtual-tour/[stationId]/PannellumEditor";
-import { PannellumPreview } from "../virtual-tour/[stationId]/PannellumPreview";
+import { PannellumPreview, type PannellumPreviewHandle } from "../virtual-tour/[stationId]/PannellumPreview";
 import { TourStructureSidebar } from "../virtual-tour/[stationId]/TourStructureSidebar";
 import { ConnectionMapDialog } from "../virtual-tour/[stationId]/ConnectionMapDialog";
 import { IncomingSceneViews } from "../virtual-tour/[stationId]/IncomingSceneViews";
@@ -297,6 +297,7 @@ function toPreviewLevels(cars: TrainTourCar[]): TourLevelPublic[] {
 
 export default function TrainTourEditor({ trainId, trainName, trainSlug, initialTarget }: Props) {
   const editorRef = useRef<PannellumEditorHandle>(null);
+  const previewRef = useRef<PannellumPreviewHandle>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const creativeInputRef = useRef<HTMLInputElement>(null);
   const bulkFileInputRef = useRef<HTMLInputElement>(null);
@@ -1324,7 +1325,27 @@ export default function TrainTourEditor({ trainId, trainName, trainSlug, initial
               : "border-[var(--work-line)] bg-[var(--work-subtle)] text-[var(--work-muted)] hover:border-purple-500 hover:text-purple-300"
           }`}
           onClick={() => {
-            setPreviewEntryView(null);
+            const sceneId = currentScene?.sceneId;
+            const view = isPreview
+              ? previewRef.current?.getView()
+              : editorRef.current?.getView();
+            const handoff =
+              sceneId && view && Number.isFinite(view.yaw) && Number.isFinite(view.pitch)
+                ? {
+                    sceneId,
+                    view: {
+                      yaw: view.yaw,
+                      pitch: view.pitch,
+                      hfov: Number.isFinite(view.hfov) ? view.hfov : undefined,
+                    } satisfies SceneInitialView,
+                  }
+                : null;
+            if (isPreview) {
+              if (handoff) setLinkedMediaView(handoff);
+              setPreviewEntryView(null);
+            } else if (handoff) {
+              setPreviewEntryView(handoff);
+            }
             setIsPreview((p) => !p);
             setAddMode("none");
           }}
@@ -1523,6 +1544,7 @@ export default function TrainTourEditor({ trainId, trainName, trainSlug, initial
           {currentScene?.panoramaUrl ? (
             isPreview ? (
               <PannellumPreview
+                ref={previewRef}
                 spaceMarker="info-pin"
                 key={`preview-${currentScene.sceneId}-${hotspots.length}-${privacyBlurs.length}`}
                 panoramaUrl={currentScene.panoramaUrl}

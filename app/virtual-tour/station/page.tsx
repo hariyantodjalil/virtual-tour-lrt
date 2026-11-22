@@ -3,7 +3,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { MapPinned, ArrowLeft } from "lucide-react";
 import VirtualTourNavbar from "@/components/VirtualTourNavbar";
-import StationPickerCard from "@/components/tour/StationPickerCard";
+import StationSearchGrid from "@/components/tour/StationSearchGrid";
 import { HomeReveal, HomeShell } from "@/components/home/HomeMotion";
 import { getPickerStations } from "@/lib/station-picker-data";
 import { STATION_TOUR_ENTRY } from "@/lib/tour-nav";
@@ -59,15 +59,7 @@ export default async function StationPickerPage() {
           </HomeReveal>
 
           {stations.length > 0 ? (
-            <div className="mt-7 grid grid-cols-1 gap-5 sm:mt-10 sm:grid-cols-2 lg:grid-cols-3">
-              {stations.map((station, index) => (
-                <HomeReveal key={station.slug} delayMs={80 + (index % 3) * 60}>
-                  <Link href={`/station/${station.slug}`} className="group block h-full">
-                    <StationPickerCard station={station} variant="dark" />
-                  </Link>
-                </HomeReveal>
-              ))}
-            </div>
+            <StationSearchGrid stations={stations} />
           ) : (
             <HomeReveal delayMs={120}>
               <div className="mt-12 rounded-2xl border border-white/15 bg-black/40 px-6 py-14 text-center backdrop-blur-sm">

@@ -9,7 +9,6 @@ import {
   Hexagon,
   Info,
   Loader2,
-  Map,
   Megaphone,
   MousePointer,
   Network,
@@ -44,7 +43,6 @@ type Props = {
   onUndo: () => void;
   onRedo: () => void;
   onOpenConnectionMap: () => void;
-  onOpenMinimap?: () => void;
   onOpenFloorplan?: () => void;
   onTogglePreview: () => void;
   onReset: () => void;
@@ -77,7 +75,6 @@ export function EditorToolbar({
   onUndo,
   onRedo,
   onOpenConnectionMap,
-  onOpenMinimap,
   onOpenFloorplan,
   onTogglePreview,
   onReset,
@@ -116,14 +113,8 @@ export function EditorToolbar({
         )}
         {onOpenFloorplan && (
           <Button type="button" size="sm" variant="outline" onClick={onOpenFloorplan} disabled={saving}
-            title="Kelola denah 2D, upload SVG/webp, dan pin unit komersial">
+            title="Kelola denah 2D, pin unit komersial, dan posisi scene di minimap">
             <Store className="mr-1.5 size-3.5" /> Denah
-          </Button>
-        )}
-        {onOpenMinimap && (
-          <Button type="button" size="sm" variant="outline" onClick={onOpenMinimap} disabled={saving}
-            title="Arahkan kamera ke titik acuan sebelum mengatur minimap">
-            <Map className="mr-1.5 size-3.5" /> Minimap
           </Button>
         )}
         <button

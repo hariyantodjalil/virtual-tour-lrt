@@ -82,6 +82,8 @@ export type StationInfo = {
   dailyPassengers: number;
   address: string;
   commercialContactPhone?: string;
+  /** Scene awal saat virtual tour dibuka (dari StationVirtualTour.data.defaultSceneId). */
+  defaultSceneId?: string;
   levels: TourLevelPublic[];
   scenes: PanoramaScene[];
 };

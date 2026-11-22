@@ -3,6 +3,7 @@ import { Suspense } from "react";
 import { notFound } from "next/navigation";
 import { prisma } from "@/lib/prisma";
 import { parsePrimaryUnitHotspot } from "@/lib/primary-unit-hotspot";
+import { findUnitPinLabel } from "@/lib/space-hotspot-locate";
 import { getCmsSessionUser } from "@/lib/cms-session";
 import { concourseAssetCode, concourseLayout, concourseSlot } from "@/lib/concourse-plan";
 import { resolveStationMinimap, type StationMinimapData } from "@/lib/station-minimap";
@@ -119,6 +120,7 @@ export default async function StationPage({ params }: Props) {
           stationInfo={stationInfo}
           pickerStations={pickerStations}
           editorHref={editorHref}
+          showSceneBreadcrumb={session?.role === "ADMIN"}
           minimaps={minimaps}
           concourse={{ layout, prefix, slots }}
           floorplan={floorplanData}
@@ -129,10 +131,7 @@ export default async function StationPage({ params }: Props) {
             primaryHotspot: parsePrimaryUnitHotspot(s.primaryHotspot),
             name: s.name,
             displayName: s.status === "TERISI"
-              ? stationInfo.scenes.flatMap(scene => scene.hotspots).find(hotspot =>
-                  hotspot.type === "space" && hotspot.spaceCode === s.code &&
-                  hotspot.text?.trim() && !/^(unit|retail|space|scene|hotspot)\b/i.test(hotspot.text.trim())
-                )?.text?.trim() || s.name
+              ? findUnitPinLabel(stationInfo.scenes.flatMap(scene => scene.hotspots), s.code) || s.name
               : s.name,
             type: s.type,
             status: s.status as SpaceAvailabilityStatus,

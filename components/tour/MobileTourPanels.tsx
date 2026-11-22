@@ -2,18 +2,14 @@
 
 import { useTourLanguage } from "@/components/tour/TourLanguageProvider";
 import { useMemo, useRef, useState, type ComponentProps } from "react";
-import { ChevronRight, MapPin, Maximize2, Phone, Search, Store } from "lucide-react";
+import { ChevronRight, Phone, Search, Store } from "lucide-react";
 import MobileTourSheet, { TourSheetAction } from "./MobileTourSheet";
 import type TourUnitsPanel from "./TourUnitsPanel";
-import type { StationInfo } from "@/lib/tour-types";
 import { SPACE_STATUS_LABELS } from "@/lib/commercial-pipeline";
 
 type Unit = ComponentProps<typeof TourUnitsPanel>["spaces"][number];
 export type TourUnitListView = { scrollTop: number; expanded: boolean };
-export type MobileTourPanel = "info" | "units";
 type Props = {
-  panel: MobileTourPanel;
-  station: StationInfo;
   spaces: Unit[];
   typeLabels: Record<string, string>;
   contactUrl: string;
@@ -21,11 +17,9 @@ type Props = {
   onUnitListViewChange: (view: TourUnitListView) => void;
   onClose: () => void;
   onSelectUnit: (unit: Unit) => void;
-  onViewMap: () => void;
 };
 
 const primary = "flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-[#E31E2D] px-3 py-2 text-sm font-semibold text-white hover:bg-[#c41926] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#E31E2D]";
-const secondaryOperate = "flex min-h-11 w-full items-center justify-center gap-2 rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-slate-800 hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#E31E2D]";
 const scrollClass = "min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pt-4 pb-[max(1rem,env(safe-area-inset-bottom))]";
 
 function unitMatches(space: Unit, query: string, typeLabels: Record<string, string>, translate: (text: string) => string, locale: string) {
@@ -38,7 +32,7 @@ function unitMatches(space: Unit, query: string, typeLabels: Record<string, stri
     .includes(q);
 }
 
-export default function MobileTourPanels({ panel, station, spaces, typeLabels, contactUrl, unitListView, onUnitListViewChange, onClose, onSelectUnit, onViewMap }: Props) {
+export default function MobileTourPanels({ spaces, typeLabels, contactUrl, unitListView, onUnitListViewChange, onClose, onSelectUnit }: Props) {
   const { t, content, locale } = useTourLanguage();
   const unitScrollTop = useRef(unitListView.scrollTop);
   const [unitQuery, setUnitQuery] = useState("");
@@ -46,33 +40,12 @@ export default function MobileTourPanels({ panel, station, spaces, typeLabels, c
     () => spaces.filter(space => unitMatches(space, unitQuery, typeLabels, content, locale)),
     [spaces, unitQuery, typeLabels, content, locale]
   );
-  if (panel === "info") {
-    const available = spaces.filter(space => space.status === "TERSEDIA").length;
-    const occupied = spaces.filter(space => space.status === "TERISI").length;
-    return <MobileTourSheet title={t("Info Stasiun")} size="content" tone="void" onClose={onClose}
-      footer={<a href={contactUrl} target="_blank" rel="noopener noreferrer" className={primary}><Phone className="size-4" />{available === 0 ? t("Tanya Ketersediaan") : t("Hubungi Tim Komersial")}</a>}>
-      <div className={scrollClass}>
-        <p className="text-lg font-semibold text-[#F8ECEE]">{station.name}</p>
-        <p className="mt-2 flex items-start gap-2 text-sm leading-relaxed text-[#C4A8AD]"><MapPin className="mt-0.5 size-4 shrink-0" />{content(station.address ?? "")}</p>
-        <dl className="mt-5 grid grid-cols-3 divide-x divide-[color:rgb(255_214_218_/_0.12)] border-t border-[color:rgb(255_214_218_/_0.12)] py-4 text-center">
-          {[[t("Tersedia"), available, "text-[#34d399]"], [t("Terisi"), occupied, "text-[#ff8a93]"], [t("Total unit"), spaces.length, "text-[#F8ECEE]"]].map(([label, value, tone]) => <div key={label}>
-            <dd className={`text-xl font-semibold tabular-nums ${tone}`}>{value}</dd><dt className="mt-1 text-xs text-[#C4A8AD]">{label}</dt>
-          </div>)}
-        </dl>
-        {available === 0 && <p className="mt-2 rounded-xl bg-panel px-3 py-2 text-xs leading-relaxed text-fog">{spaces.length === 0 ? t("Belum ada unit di inventori stasiun ini. Tanya tim komersial untuk opsi stasiun lain.") : t("Semua unit di stasiun ini terisi. Tanya stok stasiun lain ke tim komersial.")}</p>}
-      </div>
-    </MobileTourSheet>;
-  }
-
   const available = spaces.filter(space => space.status === "TERSEDIA").length;
   const noneAvailable = spaces.length > 0 && available === 0;
   const showSearch = spaces.length >= 5;
   return <MobileTourSheet title={t("Unit Komersial")} size="list" tone="operate" onClose={() => { onUnitListViewChange({ ...unitListView, scrollTop: unitScrollTop.current }); onClose(); }} initialExpanded={unitListView.expanded}
     onExpandedChange={expanded => onUnitListViewChange({ expanded, scrollTop: unitScrollTop.current })}
-    footer={<div className="space-y-2">
-      {noneAvailable && contactUrl && <a href={contactUrl} target="_blank" rel="noopener noreferrer" className={primary}><Phone className="size-4" />{t("Tanya Ketersediaan Stasiun Lain")}</a>}
-      <TourSheetAction afterClose={onViewMap} className={secondaryOperate}><Maximize2 className="size-4" />{t("Lihat Peta Unit")}</TourSheetAction>
-    </div>}>
+    footer={noneAvailable && contactUrl ? <a href={contactUrl} target="_blank" rel="noopener noreferrer" className={primary}><Phone className="size-4" />{t("Tanya Ketersediaan Stasiun Lain")}</a> : undefined}>
     <div ref={node => { if (node) node.scrollTop = unitListView.scrollTop; }} onScroll={event => { unitScrollTop.current = event.currentTarget.scrollTop; }} className={scrollClass}>
       {showSearch ? <div className="pb-3">
         <label htmlFor="tour-unit-search-mobile" className="sr-only">{t("Cari unit")}</label>
