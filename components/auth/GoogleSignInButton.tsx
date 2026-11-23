@@ -116,6 +116,13 @@ type Props = {
   className?: string;
   label?: string;
   disabled?: boolean;
+  /** Persetujuan Kebijakan Privasi — wajib untuk pembuatan akun Mitra baru. */
+  acceptPrivacy?: boolean;
+  /**
+   * Jika true, tombol menolak diklik sebelum acceptPrivacy dicentang
+   * (mode daftar / Google yang bisa membuat akun baru).
+   */
+  requirePrivacyConsent?: boolean;
 };
 
 export default function GoogleSignInButton({
@@ -125,6 +132,8 @@ export default function GoogleSignInButton({
   className = "",
   label = "Masuk dengan Google",
   disabled = false,
+  acceptPrivacy = false,
+  requirePrivacyConsent = false,
 }: Props) {
   const { language, t } = useTourLanguage();
   const [loading, setLoading] = useState(false);
@@ -152,7 +161,11 @@ export default function GoogleSignInButton({
         const res = await fetch("/api/auth/google", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ credential, remember }),
+          body: JSON.stringify({
+            credential,
+            remember,
+            ...(acceptPrivacy ? { acceptPrivacy: true } : {}),
+          }),
         });
 
         const data = await res.json();
@@ -170,7 +183,7 @@ export default function GoogleSignInButton({
         onError?.("Tidak dapat terhubung ke server saat login Google");
       }
     },
-    [onError, onSuccess, remember]
+    [acceptPrivacy, onError, onSuccess, remember]
   );
 
   // Subscribe to global credential listener
@@ -226,6 +239,13 @@ export default function GoogleSignInButton({
 
   async function handleClick() {
     if (disabled || loading) return;
+
+    if (requirePrivacyConsent && !acceptPrivacy) {
+      onError?.(
+        t("Centang persetujuan Kebijakan Privasi Mitra sebelum melanjutkan dengan Google.")
+      );
+      return;
+    }
 
     let targetClientId = clientId;
     if (!targetClientId) {

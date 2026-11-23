@@ -66,3 +66,14 @@ export function rateLimitHeaders(result: RateLimitResult): Record<string, string
     ...(result.allowed ? {} : { "Retry-After": String(result.retryAfter) }),
   };
 }
+
+/** Hapus semua entri rate-limit in-memory (berguna saat recovery lokal). */
+export function clearRateLimitStore(scopePrefix?: string) {
+  if (!scopePrefix) {
+    store.clear();
+    return;
+  }
+  for (const key of store.keys()) {
+    if (key.startsWith(scopePrefix)) store.delete(key);
+  }
+}

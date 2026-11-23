@@ -44,7 +44,7 @@ export async function POST(request: NextRequest) {
   try {
     const parsed = await parseJsonRequest(request, googleAuthSchema);
     if (!parsed.success) return parsed.response;
-    const { credential, remember } = parsed.data;
+    const { credential, remember, acceptPrivacy } = parsed.data;
 
     // Verifikasi ID Token langsung ke Google OAuth tokeninfo endpoint
     const googleRes = await fetch(
@@ -137,6 +137,17 @@ export async function POST(request: NextRequest) {
         );
       }
     } else {
+      if (acceptPrivacy !== true) {
+        return NextResponse.json(
+          {
+            code: "NEED_PRIVACY_CONSENT",
+            message:
+              "Untuk membuat akun Mitra baru, Anda harus menyetujui Kebijakan Privasi Mitra terlebih dahulu.",
+          },
+          { status: 400 }
+        );
+      }
+
       // Buat akun baru khusus publik/mitra
       const randomPassword = await bcrypt.hash(randomUUID() + "-" + Date.now(), 12);
       user = await prisma.user.create({

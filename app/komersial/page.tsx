@@ -7,9 +7,10 @@ import { getDefaultStationTourHref } from "@/lib/station-tour-entry";
 import VirtualTourNavbar from "@/components/VirtualTourNavbar";
 import { HomeReveal, HomeShell } from "@/components/home/HomeMotion";
 import CommercialSpaceGrid from "../CommercialSpaceGrid";
+import SmartMatch from "@/components/commercial/SmartMatch";
 import CommercialContactDetails from "@/components/commercial/CommercialContactDetails";
 import VirtualTourStartOverlay from "@/components/tour/VirtualTourStartOverlay";
-import { ArrowRight, Play } from "lucide-react";
+import { Play } from "lucide-react";
 import SocialIconLinks from "@/components/home/SocialIconLinks";
 
 // Wajib dinamis: data unit komersial diambil dari database saat runtime,
@@ -76,7 +77,15 @@ const FOOTER_LINKS = [
 ] as const;
 
 
-async function getCommercialListings() {
+function getCommercialStations() {
+  return prisma.station.findMany({
+    where: { isActive: true },
+    orderBy: { order: "asc" },
+    select: { slug: true, name: true, order: true },
+  }).catch(() => []);
+}
+
+async function getCommercialListings(stationQuery: ReturnType<typeof getCommercialStations>) {
   try {
     const [spaces, stations, totalSpaces, totalStations] = await Promise.all([
       prisma.commercialSpace.findMany({
@@ -93,11 +102,7 @@ async function getCommercialListings() {
           },
         },
       }),
-      prisma.station.findMany({
-        where: { isActive: true },
-        orderBy: { order: "asc" },
-        select: { slug: true, name: true, order: true },
-      }),
+      stationQuery,
       prisma.commercialSpace.count({ where: { station: { isActive: true } } }),
       prisma.station.count({ where: { isActive: true } }),
     ]);
@@ -130,8 +135,8 @@ async function getCommercialListings() {
   }
 }
 
-async function CommercialSection() {
-  const data = await getCommercialListings();
+async function CommercialSection({ listings }: { listings: ReturnType<typeof getCommercialListings> }) {
+  const data = await listings;
   return (
     <CommercialSpaceGrid
       spaces={data.spaces}
@@ -212,13 +217,15 @@ function CommercialSkeleton() {
 
 export default async function HomePage() {
   const t = await getTourTranslator();
+  const stationQuery = getCommercialStations();
+  const listings = getCommercialListings(stationQuery);
+  const stations = await stationQuery;
   return (
     <HomeShell>
       <VirtualTourNavbar />
 
-      {/* Hero — konsep visual selaras landing utama */}
-      <section className="relative flex min-h-[100svh] items-center justify-center overflow-hidden bg-[#1a1a1a] pt-24 pb-16">
-        <div className="pointer-events-none absolute inset-0">
+      <section id="smart-match" className="relative isolate flex min-h-[100svh] items-center bg-void px-5 pt-24 pb-20 text-white sm:px-8 sm:pt-28">
+        <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-0 -z-10 h-svh">
           <Image
             src="/brand/landing/hero-station.jpg"
             alt=""
@@ -227,45 +234,18 @@ export default async function HomePage() {
             sizes="100vw"
             className="object-cover object-center"
           />
-          <div className="absolute inset-0 bg-black/60" />
+          <div className="absolute inset-0 bg-linear-to-b from-void/55 via-black/65 to-void" />
         </div>
-
-        <div className="relative z-10 mx-auto w-full max-w-4xl px-5 text-center md:px-10">
-          <HomeReveal>
-            <p className="inline-flex items-center gap-2 rounded-full border border-white/20 bg-white/10 px-3 py-1.5 text-[10px] font-semibold tracking-[0.18em] text-white/90 backdrop-blur-sm sm:text-[11px]">
-              <span className="inline-flex size-6 items-center justify-center rounded-full bg-white/15 text-[9px] font-bold tracking-normal">
-                360°
-              </span>
-              VIRTUAL TOUR 360°
-            </p>
-            <h1 className="mt-5 font-display text-2xl font-bold leading-tight text-white sm:text-3xl md:text-[42px] md:leading-[1.15]">
-              {t("Temukan Ruang Komersial di Area")}{" "}
-              <span className="text-[#E31E2D]">LRT Jabodebek</span>
-            </h1>
-          </HomeReveal>
-          <HomeReveal delayMs={100}>
-            <p className="mx-auto mt-4 max-w-2xl text-sm leading-relaxed text-white/90 md:text-base">
-              {t("Jelajahi ruang komersial, media iklan, dan area usaha di stasiun LRT Jabodebek melalui Virtual Tour 360°.")}
-            </p>
-          </HomeReveal>
-          <HomeReveal delayMs={180}>
-            <div className="mt-9 flex flex-wrap items-center justify-center gap-3">
-              <a
-                href="#temukan-lokasi"
-                className="inline-flex h-12 min-w-[180px] items-center justify-center gap-2 rounded-full bg-[#E31E2D] px-6 text-sm font-semibold text-white shadow-[0_10px_28px_rgba(227,30,45,0.45)] transition hover:brightness-110"
-              >
-                {t("Jelajahi Sekarang")}
-                <ArrowRight className="h-4 w-4" aria-hidden />
-              </a>
-              <a
-                href="#langkah"
-                className="inline-flex h-12 min-w-[180px] items-center justify-center gap-2 rounded-full border border-white/80 bg-transparent px-6 text-sm font-semibold text-white transition hover:bg-white/10"
-              >
-                <Play className="h-4 w-4 fill-white" aria-hidden />
-                {t("Lihat Tutorial")}
-              </a>
-            </div>
-          </HomeReveal>
+        <div className="mx-auto w-full max-w-6xl">
+          <SmartMatch stations={stations} />
+          <nav aria-label={t("Ruang usaha")} className="mt-3 flex flex-wrap items-center gap-x-6 sm:pl-1">
+            <a href="#area-komersial" className="inline-flex min-h-11 items-center rounded text-sm font-semibold text-white underline decoration-white/50 underline-offset-4 hover:decoration-white focus-visible:outline-2 focus-visible:outline-white">
+              {t("Lihat daftar unit")}
+            </a>
+            <a href="#langkah" className="inline-flex min-h-11 items-center gap-2 rounded text-sm font-semibold text-white underline decoration-white/50 underline-offset-4 hover:decoration-white focus-visible:outline-2 focus-visible:outline-white">
+              <Play className="size-3.5" aria-hidden="true" /> {t("Lihat Tutorial")}
+            </a>
+          </nav>
         </div>
       </section>
 
@@ -456,7 +436,7 @@ export default async function HomePage() {
       <section id="area-komersial" className="scroll-mt-28 bg-[#d32f2f] py-14 md:py-16">
         <div className="mx-auto max-w-7xl px-5 md:px-10">
           <Suspense fallback={<CommercialSkeleton />}>
-            <CommercialSection />
+            <CommercialSection listings={listings} />
           </Suspense>
         </div>
       </section>

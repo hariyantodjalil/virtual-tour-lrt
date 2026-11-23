@@ -37,9 +37,9 @@ export function IsometricPinIcon({ kind = "unit", rotation = 0, available, empha
   const cos = Math.cos(angle);
   const sin = Math.sin(angle);
   const stroke = emphasized ? "#d81435" : "#f8fafc";
-  const roof = available ? "#47a88a" : "#577ba7";
-  const sunlit = available ? "#13775c" : "#315b89";
-  const shaded = available ? "#085843" : "#1b3a6b";
+  const roof = available ? "#47a88a" : "#e57373";
+  const sunlit = available ? "#13775c" : "#d32f2f";
+  const shaded = available ? "#085843" : "#9b1b1f";
 
   function rotate(x: number, y: number) {
     return [x * cos - y * sin, x * sin + y * cos] as const;
@@ -69,7 +69,7 @@ export function IsometricPinIcon({ kind = "unit", rotation = 0, available, empha
     <svg viewBox="0 0 42 40" fill="none" className={`overflow-visible ${className ?? ""}`} aria-hidden="true" data-floorplan-icon={kind}>
       <ellipse cx="21" cy="30" rx="14" ry="6" fill="#172a40" opacity=".17" />
       {emphasized && <ellipse cx="21" cy="30" rx="17" ry="8" stroke={stroke} strokeWidth="1.5" />}
-      {pulse && <ellipse cx="21" cy="30" rx="17" ry="8" stroke="#315b89" strokeWidth="1.25"
+      {pulse && <ellipse cx="21" cy="30" rx="17" ry="8" stroke={available ? "#13775c" : "#d32f2f"} strokeWidth="1.25"
         className="origin-[50%_75%] motion-safe:animate-[ping_750ms_ease-out_1_forwards] motion-reduce:hidden" />}
       {faces.map(({ x, y, nextX, nextY, normalX, normalY, index }) => {
         const across = (t: number, z: number): Point3D => [x + (nextX - x) * t, y + (nextY - y) * t, z];
@@ -115,7 +115,7 @@ export default function IsometricFloorplanMarker({ kind, rotation, scale = 1, av
   className?: string;
 }) {
   const [failedLogo, setFailedLogo] = useState<string>();
-  const color = available ? "bg-emerald-800" : "bg-[#1B3A6B]";
+  const color = available ? "bg-emerald-800" : "bg-[#9B1B1F]";
   return (
     <span aria-hidden="true"
       className={`pointer-events-none absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-3/4 origin-[50%_75%] motion-safe:transition-transform motion-safe:duration-200 ${className}`}

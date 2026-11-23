@@ -5,6 +5,7 @@ import { createContext, useContext, useEffect, useRef, useState, type ButtonHTML
 import * as Dialog from "@radix-ui/react-dialog";
 import { X } from "lucide-react";
 import { resolveSheetSwipe } from "@/lib/sheet-gesture";
+import { preventDismissForRenoChrome, TOUR_DIALOG_BACKDROP_CLASS } from "@/lib/reno-chrome";
 
 export type CloseTourSheet = (afterClose?: () => void) => void;
 const CloseSheetContext = createContext<CloseTourSheet | null>(null);
@@ -128,13 +129,22 @@ export default function MobileTourSheet({ title, subtitle, size, onClose, childr
   }
 
   const fullscreen = typeof document !== "undefined" && document.fullscreenElement instanceof HTMLElement ? document.fullscreenElement : undefined;
-  return <Dialog.Root open onOpenChange={open => { if (!open) close(); }}>
+  // Non-modal: Reno di luar sheet tetap bisa difokus/diketik.
+  return <Dialog.Root open modal={false} onOpenChange={open => { if (!open) close(); }}>
     <Dialog.Portal container={fullscreen}>
-      <Dialog.Overlay ref={backdrop} data-motion={closing ? "exit" : "enter"} className={`tour-unit-backdrop fixed inset-0 z-[90] bg-black/20 ${detail ? "lg:bg-black/30 lg:backdrop-blur-[2px]" : ""}`} />
+      <div
+        ref={backdrop}
+        aria-hidden
+        data-motion={closing ? "exit" : "enter"}
+        className={detail ? TOUR_DIALOG_BACKDROP_CLASS : "tour-unit-backdrop fixed inset-0 z-[90] bg-black/20"}
+      />
       <Dialog.Content ref={sheet} aria-describedby={undefined} data-motion={closing ? "exit" : "enter"} data-tour-sheet={title}
         onKeyDown={event => event.stopPropagation()}
         onOpenAutoFocus={event => { event.preventDefault(); closeButton.current?.focus(); }}
         onCloseAutoFocus={event => { event.preventDefault(); if (previousFocus.current instanceof HTMLElement && previousFocus.current.isConnected) previousFocus.current.focus(); }}
+        onPointerDownOutside={preventDismissForRenoChrome}
+        onInteractOutside={preventDismissForRenoChrome}
+        onFocusOutside={preventDismissForRenoChrome}
         onAnimationEnd={event => { if (event.target === event.currentTarget && event.animationName === "tour-unit-exit") finishClose(); }}
         className={`${detail ? "tour-unit-modal lg:inset-x-auto lg:top-1/2 lg:bottom-auto lg:left-1/2 lg:h-[min(760px,calc(100dvh-4rem))] lg:max-h-[calc(100dvh-1.5rem)] lg:w-[calc(100%-1.5rem)] lg:max-w-[1100px] lg:-translate-x-1/2 lg:-translate-y-1/2 lg:rounded-2xl" : "tour-mobile-sheet"} fixed inset-x-0 bottom-0 z-[91] flex max-h-[90dvh] w-full translate-y-[var(--sheet-drag-y,0px)] flex-col overflow-clip rounded-t-3xl outline-none transition-[translate,height] duration-200 ease-out data-[dragging=true]:transition-none motion-reduce:transition-none ${voidChrome ? "tour-sheet-void" : "bg-white text-slate-900 shadow-[0_24px_64px_rgba(15,23,42,0.25)]"} ${expanded ? "h-[90dvh]" : size === "map" ? "h-[74dvh]" : size === "list" ? "h-[60dvh] min-h-[min(24rem,80dvh)]" : detail ? "h-[70dvh] min-h-[min(32rem,calc(100dvh-3.5rem))] lg:min-h-0" : ""}`}>
         <header onPointerDown={start} onPointerMove={move} onPointerUp={event => end(event)} onPointerCancel={event => end(event, true)} onLostPointerCapture={event => { if (event.target === event.currentTarget) end(event, true); }}

@@ -6,6 +6,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { MinimapDrawing } from "@/components/tour/StationMinimap";
 import VirtualTourViewer from "@/components/tour/VirtualTourViewer";
 import type { PanoramaScene } from "@/lib/tour-types";
+import { floorplanCanvasWidthCss } from "@/lib/station-floorplan";
 import type { MinimapAsset, MinimapPoint } from "@/lib/station-minimap";
 import { normalizeYaw } from "@/lib/spatial/geometry/spherical";
 
@@ -39,7 +40,7 @@ type CalibrationData = {
 const center = { x: 0.5, y: 0.5 };
 const clamp = (value: number) => Math.max(0, Math.min(1, value));
 
-export default function StationMinimapCalibration({ stationId, selection, onClose, onSave, embedded = false, showPanorama = true }: {
+export default function StationMinimapCalibration({ stationId, selection, onClose, onSave, embedded = false, showPanorama = true, floorplanRevision = 0 }: {
   stationId: string;
   selection: MinimapCalibration;
   onClose: () => void;
@@ -47,8 +48,11 @@ export default function StationMinimapCalibration({ stationId, selection, onClos
   /** Render panel tanpa Dialog sendiri; dipakai dialog Denah & Minimap bertab. */
   embedded?: boolean;
   showPanorama?: boolean;
+  /** Naik setelah Layer & Unit disimpan — refetch icon unit tanpa reset posisi kamera draft. */
+  floorplanRevision?: number;
 }) {
   const endpoint = `/api/cms/virtual-tour/${encodeURIComponent(stationId)}/minimap`;
+  const selectionKey = `${selection.levelId}:${selection.sceneId}`;
   const [data, setData] = useState<CalibrationData | null>(null);
   const [sourceKey, setSourceKey] = useState("");
   const [point, setPoint] = useState<(Point & { yawOffset?: number }) | undefined>();
@@ -57,6 +61,7 @@ export default function StationMinimapCalibration({ stationId, selection, onClos
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
   const [readySource, setReadySource] = useState("");
+  const loadedFor = useRef("");
   const asset = data?.assets.find(item => item.sourceKey === sourceKey);
   const ready = Boolean(asset && readySource === sourceKey);
   const canCalibrate = ready && Boolean(selection.panorama.panoramaUrl);
@@ -87,6 +92,7 @@ export default function StationMinimapCalibration({ stationId, selection, onClos
 
   useEffect(() => {
     const abort = new AbortController();
+    const softRefresh = loadedFor.current === selectionKey;
     const query = new URLSearchParams({
       level: selection.levelId,
       scene: selection.sceneId,
@@ -99,16 +105,26 @@ export default function StationMinimapCalibration({ stationId, selection, onClos
         const loaded: CalibrationData = await response.json();
         if (abort.signal.aborted) return;
         setData(loaded);
+        if (softRefresh) {
+          // Layer & Unit baru disimpan: update acuan unit, pertahankan draft posisi/arah.
+          setSourceKey(prev => (
+            loaded.assets.some(item => item.sourceKey === prev)
+              ? prev
+              : loaded.selectedSourceKey ?? (loaded.assets.length === 1 ? loaded.assets[0].sourceKey : "")
+          ));
+          return;
+        }
         const source = loaded.selectedSourceKey ?? (loaded.assets.length === 1 ? loaded.assets[0].sourceKey : "");
         setSourceKey(source);
         setPoint(loaded.pointBySource[source] ?? undefined);
+        loadedFor.current = selectionKey;
       } catch {
         if (!abort.signal.aborted) setError("Gagal memuat denah stasiun.");
       }
     }
     void load();
     return () => abort.abort();
-  }, [endpoint, selection.levelId, selection.sceneId]);
+  }, [endpoint, selection.levelId, selection.sceneId, selectionKey, floorplanRevision]);
 
   function selectAsset(source: string) {
     setSourceKey(source);
@@ -166,11 +182,47 @@ export default function StationMinimapCalibration({ stationId, selection, onClos
   }
 
   const panel = <>
-    <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-4 sm:px-6">
-      <div className="grid min-w-0 items-start gap-4 md:grid-cols-2 md:gap-6">
-        <section aria-label="Panorama 360°" className="min-w-0 space-y-2">
+    <div ref={mapPane} className="@container min-h-0 flex-1 space-y-3 overflow-y-auto p-3 sm:p-4">
+      <div className="flex flex-wrap items-end gap-x-4 gap-y-2">
+        {data && data.assets.length > 0 && (
+          <label className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm font-medium">
+            Denah lantai
+            <select value={sourceKey} onChange={event => selectAsset(event.target.value)} disabled={saving}
+              className="h-9 w-full rounded-lg border border-[var(--work-line)] bg-[var(--work-bg)] px-3 text-[var(--work-text)] @[26rem]:w-auto">
+              <option value="">Pilih denah</option>
+              {data.assets.map(item => {
+                const sameName = data.assets.filter(candidate => candidate.name === item.name);
+                const occurrence = sameName.indexOf(item) + 1;
+                return <option key={item.sourceKey} value={item.sourceKey}>{item.name}{sameName.length > 1 ? ` (${occurrence})` : ""}</option>;
+              })}
+            </select>
+          </label>
+        )}
+        {asset && (
+          <div className="flex flex-wrap gap-2">
+            <Button type="button" size="sm" variant={step === "position" ? "default" : "outline"}
+              onClick={() => setStep("position")} aria-pressed={step === "position"} disabled={!canCalibrate || saving}>
+              Posisi scene
+            </Button>
+            <Button type="button" size="sm" variant={step === "direction" ? "default" : "outline"}
+              onClick={() => setStep("direction")} aria-pressed={step === "direction"} disabled={!canCalibrate || !point || saving}>
+              Arah pandang
+            </Button>
+          </div>
+        )}
+      </div>
+      {asset && (
+        <p className="text-sm text-[var(--work-muted)]">
+          {!selection.panorama.panoramaUrl ? "Muat panorama untuk mengatur posisi dan arah pandang."
+            : step === "position"
+              ? `Pilih posisi kamera di denah${unitMarkers.length ? ` · ${unitMarkers.length} icon unit sebagai acuan` : ""}.`
+              : "Putar panorama sampai bidikan mengarah ke acuan, lalu klik acuan itu di denah."}
+        </p>
+      )}
+      <div className="grid min-w-0 gap-3 @[38rem]:grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)]">
+        <section aria-label="Panorama 360°" className="flex min-w-0 flex-col gap-2">
           <h3 className="text-sm font-semibold">Panorama 360°</h3>
-          <div className="relative h-[clamp(12rem,38dvh,28rem)] overflow-hidden rounded-lg border border-[var(--work-line)] bg-[#0a0f18]">
+          <div className="relative h-[clamp(9rem,22dvh,14rem)] @[38rem]:h-auto @[38rem]:min-h-64 @[38rem]:flex-1 overflow-hidden rounded-lg border border-[var(--work-line)] bg-[#0a0f18]">
             {showPanorama && selection.panorama.panoramaUrl && (
               <div ref={attachPanorama} className="h-full">
                 <VirtualTourViewer scenes={[selection.panorama]} stationName={selection.sceneTitle}
@@ -183,44 +235,16 @@ export default function StationMinimapCalibration({ stationId, selection, onClos
             {!selection.panorama.panoramaUrl && <p className="grid h-full place-items-center p-4 text-center text-sm text-white">Panorama scene belum tersedia.</p>}
           </div>
         </section>
-        <div ref={mapPane} className="min-w-0 space-y-4">
-          {!data && !error && <p role="status" className="text-sm">Memuat denah…</p>}
-          {data && data.assets.length === 0 && <p className="text-sm">Denah stasiun ini belum tersedia.</p>}
-          {data && data.assets.length > 0 && (
-            <label className="grid gap-1.5 text-sm font-medium">
-              Denah lantai
-              <select value={sourceKey} onChange={event => selectAsset(event.target.value)} disabled={saving}
-                className="h-10 w-full rounded-lg border border-[var(--work-line)] bg-[var(--work-bg)] px-3 text-[var(--work-text)] sm:w-72">
-                <option value="">Pilih denah</option>
-                {data.assets.map(item => {
-                  const sameName = data.assets.filter(candidate => candidate.name === item.name);
-                  const occurrence = sameName.indexOf(item) + 1;
-                  return <option key={item.sourceKey} value={item.sourceKey}>{item.name}{sameName.length > 1 ? ` (${occurrence})` : ""}</option>;
-                })}
-              </select>
-            </label>
-          )}
-          {asset && (
-            <div className="grid gap-2">
-              <div className="flex flex-wrap gap-2">
-                <Button type="button" size="sm" variant={step === "position" ? "default" : "outline"}
-                  onClick={() => setStep("position")} aria-pressed={step === "position"} disabled={!canCalibrate || saving}>
-                  Posisi scene
-                </Button>
-                <Button type="button" size="sm" variant={step === "direction" ? "default" : "outline"}
-                  onClick={() => setStep("direction")} aria-pressed={step === "direction"} disabled={!canCalibrate || !point || saving}>
-                  Arah pandang
-                </Button>
-              </div>
-              <p className="text-sm text-[var(--work-muted)]">
-                {!selection.panorama.panoramaUrl ? "Muat panorama untuk mengatur posisi dan arah pandang."
-                  : step === "position"
-                    ? `Pilih posisi kamera di denah${unitMarkers.length ? ` · ${unitMarkers.length} icon unit sebagai acuan` : ""}.`
-                    : "Arahkan bidik di panorama, lalu klik titik yang sama di denah."}
-              </p>
+        <section aria-label="Denah" className="flex min-w-0 flex-col gap-2">
+          <h3 className="text-sm font-semibold">Denah</h3>
+          <div className="grid flex-1 place-items-center rounded-lg border border-[var(--work-line)] bg-[var(--work-bg)] p-1">
+            {!data && !error && <p role="status" className="p-3 text-sm">Memuat denah…</p>}
+            {data && data.assets.length === 0 && <p className="p-3 text-sm">Denah stasiun ini belum tersedia.</p>}
+            {data && data.assets.length > 0 && !asset && <p className="p-3 text-sm">Pilih denah lantai untuk menempatkan scene.</p>}
+            {asset && (
               <div
                 className="relative mx-auto overflow-hidden rounded-lg bg-slate-50 ring-1 ring-[var(--work-line)]"
-                style={{ aspectRatio: asset.width / asset.height, width: `min(100%, ${42 * asset.width / asset.height}dvh)` }}>
+                style={{ aspectRatio: asset.width / asset.height, width: floorplanCanvasWidthCss(asset.width, asset.height) }}>
                 {/* Gambar di luar <button disabled> — Chrome mengaburkan isi tombol disabled. */}
                 <MinimapDrawing
                   key={sourceKey}
@@ -258,9 +282,9 @@ export default function StationMinimapCalibration({ stationId, selection, onClos
                     style={{ left: `${cursor.x * 100}%`, top: `${cursor.y * 100}%` }} />
                 </button>
               </div>
-            </div>
-          )}
-        </div>
+            )}
+          </div>
+        </section>
       </div>
       {error && <p role="alert" className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-900">{error}</p>}
     </div>

@@ -3,6 +3,7 @@
 import { useTourLanguage } from "@/components/tour/TourLanguageProvider";
 import { createPortal } from "react-dom";
 import { useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Eye, EyeOff, Lock, Mail, X } from "lucide-react";
 
@@ -23,6 +24,7 @@ export default function LoginModal({ open, onClose, onSwitchToRegister, onSucces
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [remember, setRemember] = useState(false);
+  const [acceptPrivacy, setAcceptPrivacy] = useState(false);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
 
@@ -188,6 +190,31 @@ export default function LoginModal({ open, onClose, onSwitchToRegister, onSucces
             </button>
           </div>
 
+          <label className="flex cursor-pointer items-start gap-2">
+            <input
+              type="checkbox"
+              checked={acceptPrivacy}
+              onChange={(e) => {
+                setAcceptPrivacy(e.target.checked);
+                if (e.target.checked) setError("");
+              }}
+              className="mt-0.5 size-3.5 shrink-0 rounded-[4px] border border-white bg-white/[0.06] accent-[#d32f2f]"
+            />
+            <span className="text-[9px] leading-relaxed text-white/90">
+              {t("Saya menyetujui")}{" "}
+              <Link
+                href="/privacy-mitra"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="font-semibold text-[#ff6b6b] underline-offset-2 hover:underline"
+                onClick={(e) => e.stopPropagation()}
+              >
+                {t("Kebijakan Privasi Mitra")}
+              </Link>
+              .
+            </span>
+          </label>
+
           {error && <p className="text-center text-[10px] text-red-300">{t(error)}</p>}
 
           <button
@@ -212,6 +239,8 @@ export default function LoginModal({ open, onClose, onSwitchToRegister, onSucces
 
         <GoogleSignInButton
           remember={remember}
+          acceptPrivacy={acceptPrivacy}
+          requirePrivacyConsent
           onSuccess={(u, redirect) => {
             announceAuthLogin(u, "login");
             onSuccess?.(u);

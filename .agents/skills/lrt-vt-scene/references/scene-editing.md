@@ -1,0 +1,21 @@
+# Scene editing
+
+## Inventory and visual matching
+
+- Station graph: `VirtualTourScene`, `/station/<slug>`, `/cms/virtual-tour/<stationId>?scene=<sceneId>`.
+- Train graph: `TrainTourScene`, `/train/<slug>`, `/cms/virtual-train?scene=<sceneId>`. Use the editor link provided by the viewer when one is available.
+- Compare what the public viewer receives with active CMS rows. Graph reachability starts at the actual opening scene. A scene reachable from a picker can still be disconnected from the walking route. A missing reciprocal arrow is a review candidate. One-way routes may be intentional.
+- Inspect lower-resolution faces when there are many candidates. Use the current viewer's tile URLs and profiles. For a multires profile with `/%l/%s%y_%x`, faces at level 1 and tile 0,0 are compact previews. Arrange `f,r,b,l` in a contact sheet with scene IDs. Look at the full viewer before deciding the final marker coordinates. Keep temporary images local.
+- Use signage and geometry together. Bekasi Barat Gate A matched Unpaid Corridor 2 by the Gate A sign over the stairs. Paid concourse stair links matched the correct platform by platform numbers and escalator identifiers. Two names may refer to the same panorama. Check the image before adding a second scene or a redirection.
+- Search OneDrive when the panorama is missing or a closer confirmed checkpoint is needed. On this laptop the base folder is `C:/Users/Hariyanto/OneDrive - PT Kereta Api Indonesia (Persero)/IIA 2026/Project Virtual Tour TOD 2026/Insta 360 2026`. Start with `Stasiun <Nama>` and the relevant floor or zone. Prefer the named equirectangular JPG. Compare existing exports and archives before processing `.insp` or other raw files. Create the scene via the CMS upload flow, confirm privacy blur where required, then add arrows. If the correct panorama is unavailable, record the gap.
+
+## Coordinates and saves
+
+- Use the CMS default view action for the opening and direct picker. It updates `canvasData.initialView`. Verify the same scene via both the picker and a walking edge when they previously disagreed. Their required camera angles may differ.
+
+- `wrap(yaw) = ((yaw + 180) % 360 + 360) % 360 - 180`. Compare yaw using the wrapped angular difference. For one-way arrows, use a confirmed corridor axis or landmark in B. Keep a note of that evidence. A marker used as a reverse anchor must sit on the approach you actually took.
+- `lookAt(pitch, yaw, hfov)` takes pitch first. Marker pitch depends on the actual floor or stair position. For the chevron, inspect `lib/hotspot-types.ts` and `lib/pannellum-hotspot.ts`. Downstairs often uses `down`, upstairs often uses `up` or an appropriate diagonal.
+- For camera-only changes, `PUT /api/cms/virtual-tour/<stationId>/arrival-views` or `PUT /api/cms/virtual-train/<trainId>/arrival-views` accepts `{sourceId, destinationId, index, yaw, pitch, previousView, view}`. `index`, yaw, pitch and previous view must match the normalized source marker from the current editor data. Check `lib/save-arrival-view.ts` on the active branch. On HTTP 409, reload and resolve the changed edge.
+- For wiring, preferably use the CMS scene editor. If the task calls for a local bulk DB update, check the parsed `DATABASE_URL` host is loopback, load secrets without printing them, preview the diff, and use a transaction. Identify parallel arrows by destination and source coordinates. Preserve raw fields and only change the intended edge. To copy DEV to local, preflight missing/inactive local scenes, add only confirmed new connections, update only matching cameras, and verify against both public payloads afterwards. Keep unrelated local-only rows intact.
+- For unit markers, use a real commercial unit and link its code in the CMS. Use the `Jadikan tujuan utama` action or existing primary-hotspot API for a list focus destination. Check multiple viewpoints separately. Preserve existing Pin/Spatial choices. Inspect `lib/space-hotspot-locate.ts` and `app/api/cms/spaces/station/[stationId]/primary-hotspot/route.ts` for current behavior.
+- For **denah / floorplan** placement: only pin tenant/unit icons (`space` | `tenant` | `vending` | `slot_marker`). Never bulk-add `kind: scene` checkpoints to `placedAssets` when the request is to complete retail icons. Scene navigation dots stay on `VirtualTourLevel.minimap`.

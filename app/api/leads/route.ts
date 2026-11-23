@@ -27,6 +27,9 @@ const leadSchema = z.object({
   spaceRequirement: z.string().trim().max(500).optional(),
   surveyPreference: z.string().trim().max(500).optional(),
   message: z.string().trim().max(2_000).optional(),
+  acceptPrivacy: z.boolean().refine((value) => value === true, {
+    message: "Anda harus menyetujui Kebijakan Privasi Mitra untuk mendaftar.",
+  }),
 }).strict();
 
 export async function GET(req: NextRequest) {

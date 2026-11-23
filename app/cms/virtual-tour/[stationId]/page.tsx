@@ -2070,26 +2070,47 @@ export default function VirtualTourEditorPage() {
     );
   }
 
+  function buildMapSelection(scene: Scene): MinimapCalibration | null {
+    const level = levels.find((item) => item.id === scene.levelId)
+      ?? (scene.areaId ? findArea(levels, scene.areaId)?.level : null)
+      ?? levels.find((item) => item.slug === scene.level)
+      ?? null;
+    if (!level) return null;
+    const liveView = scene.sceneId === currentScene?.sceneId
+      ? editorRef.current?.getView()
+      : null;
+    return {
+      sceneId: scene.sceneId,
+      levelId: level.id,
+      sceneTitle: scene.title,
+      panorama: {
+        id: scene.sceneId,
+        title: scene.title,
+        panoramaUrl: scene.panoramaUrl,
+        multiResProfiles: extractMultiResProfilesFromCanvasData(scene.canvasData) ?? undefined,
+        hotspots: [],
+        initialView: liveView && Number.isFinite(liveView.yaw)
+          ? liveView
+          : extractInitialViewFromCanvasData(scene.canvasData) ?? undefined,
+      },
+    };
+  }
+
   function openMap() {
-    const view = editorRef.current?.getView();
-    setMapSelection(currentScene && currentLevel
-      ? {
-          sceneId: currentScene.sceneId,
-          levelId: currentLevel.id,
-          sceneTitle: currentScene.title,
-          panorama: {
-            id: currentScene.sceneId,
-            title: currentScene.title,
-            panoramaUrl: currentScene.panoramaUrl,
-            multiResProfiles: extractMultiResProfilesFromCanvasData(currentScene.canvasData) ?? undefined,
-            hotspots: [],
-            initialView: view && Number.isFinite(view.yaw)
-              ? view
-              : extractInitialViewFromCanvasData(currentScene.canvasData) ?? undefined,
-          },
-        }
-      : null);
+    setMapSelection(currentScene ? buildMapSelection(currentScene) : null);
     setMapOpen(true);
+  }
+
+  function selectMapScene(sceneId: string) {
+    const scene = scenes.find((item) => item.sceneId === sceneId);
+    if (!scene) return;
+    const next = buildMapSelection(scene);
+    if (!next) return;
+    setMapSelection(next);
+    if (!hasUnsaved) {
+      const index = scenes.findIndex((item) => item.sceneId === sceneId);
+      if (index >= 0 && index !== selectedSceneIndex) switchScene(index);
+    }
   }
 
   return (
@@ -3838,6 +3859,24 @@ export default function VirtualTourEditorPage() {
         open={mapOpen}
         stationName={station?.name}
         minimapSelection={mapSelection}
+        scenes={scenes
+          .filter((scene) => scene.isActive)
+          .map((scene) => {
+            const level = levels.find((item) => item.id === scene.levelId)
+              ?? (scene.areaId ? findArea(levels, scene.areaId)?.level : null)
+              ?? levels.find((item) => item.slug === scene.level);
+            const area = scene.areaId ? findArea(levels, scene.areaId)?.area : null;
+            return {
+              sceneId: scene.sceneId,
+              title: scene.title,
+              levelId: level?.id ?? scene.levelId ?? scene.level,
+              levelLabel: level?.label ?? getLevelConfig(scene.level, levels).label,
+              areaLabel: area?.label ?? null,
+              thumbnailUrl: scene.thumbnailUrl,
+              panoramaUrl: scene.panoramaUrl,
+            };
+          })}
+        onSelectScene={selectMapScene}
         onMinimapSaved={() => showToast("ok", "Minimap disimpan.")}
         onClose={() => setMapOpen(false)}
       />

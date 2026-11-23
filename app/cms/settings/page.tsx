@@ -27,6 +27,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { cmsFetch } from "@/lib/cms-fetch";
+import SmartMatchModelLab from "@/components/cms/SmartMatchModelLab";
 
 type MaintenanceData = {
   isMaintenanceMode: boolean;

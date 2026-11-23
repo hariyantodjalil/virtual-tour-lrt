@@ -28,6 +28,7 @@ export default function LoginForm() {
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [acceptPrivacy, setAcceptPrivacy] = useState(false);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
 
@@ -51,9 +52,16 @@ export default function LoginForm() {
     setError("");
 
     try {
+      if (mode === "register" && !acceptPrivacy) {
+        setError(t("Centang persetujuan Kebijakan Privasi Mitra untuk mendaftar."));
+        return;
+      }
+
       const endpoint = mode === "register" ? "/api/auth/register" : "/api/auth/login";
       const payload =
-        mode === "register" ? { name: name.trim(), email, password } : { email, password };
+        mode === "register"
+          ? { name: name.trim(), email, password, acceptPrivacy: true as const }
+          : { email, password };
 
       const res = await fetch(endpoint, {
         method: "POST",
@@ -63,8 +71,13 @@ export default function LoginForm() {
       const data = await res.json().catch(() => ({}));
 
       if (!res.ok) {
+        const detailMessage =
+          Array.isArray(data.details) && typeof data.details[0]?.message === "string"
+            ? data.details[0].message
+            : null;
         setError(
           data.message ??
+            detailMessage ??
             data.error ??
             (mode === "register" ? t("Pendaftaran akun Mitra gagal.") : t("Login gagal"))
         );
@@ -211,6 +224,39 @@ export default function LoginForm() {
                 />
               </div>
 
+              <label className="flex cursor-pointer items-start gap-2.5 rounded-xl border border-slate-200 bg-slate-50/80 px-3 py-2.5">
+                <input
+                  type="checkbox"
+                  checked={acceptPrivacy}
+                  onChange={(e) => {
+                    setAcceptPrivacy(e.target.checked);
+                    if (e.target.checked) setError("");
+                  }}
+                  className="mt-0.5 size-4 shrink-0 rounded border-slate-300 text-[#E31E2D] accent-[#E31E2D] focus-visible:ring-[#E31E2D]/30"
+                  required={mode === "register"}
+                  aria-required={mode === "register"}
+                />
+                <span className="text-xs leading-relaxed text-slate-600">
+                  {t("Saya telah membaca dan menyetujui")}{" "}
+                  <Link
+                    href="/privacy-mitra"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="font-semibold text-[#E31E2D] underline-offset-2 hover:underline"
+                    onClick={(e) => e.stopPropagation()}
+                  >
+                    {t("Kebijakan Privasi Mitra")}
+                  </Link>{" "}
+                  {t("terkait pemrosesan data pribadi untuk akun Mitra.")}
+                  {mode === "login" ? (
+                    <>
+                      {" "}
+                      {t("Wajib sebelum masuk atau daftar dengan Google.")}
+                    </>
+                  ) : null}
+                </span>
+              </label>
+
               {error && (
                 <p
                   role="alert"
@@ -223,7 +269,7 @@ export default function LoginForm() {
               <Button
                 type="submit"
                 className="h-11 w-full rounded-lg bg-[#E31E2D] text-sm font-semibold text-white hover:bg-[#C41926]"
-                disabled={loading}
+                disabled={loading || (mode === "register" && !acceptPrivacy)}
               >
                 {mode === "register" ? (
                   <UserPlus className="h-4 w-4" />
@@ -241,19 +287,23 @@ export default function LoginForm() {
             <div className="my-5 flex items-center gap-3">
               <div className="h-px flex-1 bg-slate-200" />
               <span className="text-xs font-medium whitespace-nowrap text-slate-500">
-                {t("atau masuk dengan")}
+                {mode === "register" ? t("atau daftar dengan") : t("atau masuk dengan")}
               </span>
               <div className="h-px flex-1 bg-slate-200" />
             </div>
 
             <GoogleSignInButton
               className="flex h-10 w-full items-center justify-center gap-2 rounded-lg border border-slate-300 bg-white text-sm font-medium text-slate-700 shadow-xs transition hover:bg-slate-50 hover:text-slate-900 disabled:opacity-60"
-              label={t("Masuk dengan Google")}
+              label={
+                mode === "register" ? t("Daftar dengan Google") : t("Masuk dengan Google")
+              }
+              acceptPrivacy={acceptPrivacy}
+              requirePrivacyConsent
               onSuccess={(u, redirect) => {
-                announceAuthLogin(u, "login");
+                announceAuthLogin(u, mode === "register" ? "register" : "login");
                 goAfterAuth(u.role, redirect);
               }}
-              onError={(err) => setError(err)}
+              onError={(err) => setError(err || t("Login Google gagal"))}
               disabled={loading}
             />
           </CardContent>

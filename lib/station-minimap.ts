@@ -20,12 +20,14 @@ const positionIndex = z.record(z.string(), minimapPoint);
 const configSchema = z.object({
   sourceKey: z.string(),
   positionsBySource: z.record(z.string(), positionIndex),
+  hiddenSceneIds: z.array(z.string()).optional(),
 }).strict();
 
 export type MinimapConfig = z.infer<typeof configSchema>;
 export type StationMinimapData = {
   asset: MinimapAsset;
   positions: Record<string, MinimapPoint>;
+  hiddenSceneIds?: string[];
 };
 
 export function minimapAssets(stationSlug: string, dbLayers?: FloorPlanLayer[], levelId?: string): MinimapAsset[] {
@@ -53,5 +55,9 @@ export function resolveStationMinimap(
     ?? (bound.length === 1 ? bound[0] : undefined)
     ?? (matches.length === 1 ? matches[0] : undefined);
   if (!asset) return null;
-  return { asset, positions: config?.positionsBySource[asset.sourceKey] ?? {} };
+  return {
+    asset,
+    positions: config?.positionsBySource[asset.sourceKey] ?? {},
+    hiddenSceneIds: config?.hiddenSceneIds,
+  };
 }

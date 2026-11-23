@@ -100,6 +100,15 @@ export function layerViewBox(width: number, height: number): string {
   return `0 0 ${Math.round(width)} ${Math.round(height)}`;
 }
 
+/** Tinggi target kanvas denah CMS — Layer & Unit dan Posisi Scene harus sama. */
+export const FLOORPLAN_CANVAS_BASE_DVH = 52;
+
+/** Lebar CSS proporsional denah (object-contain) agar tab CMS tidak beda skala. */
+export function floorplanCanvasWidthCss(width: number, height: number): string {
+  if (!(width > 0) || !(height > 0)) return "100%";
+  return `min(100%, ${(FLOORPLAN_CANVAS_BASE_DVH * width) / height}dvh)`;
+}
+
 export function slugifyFloorName(name: string): string {
   return name.trim().toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || "floor";
 }

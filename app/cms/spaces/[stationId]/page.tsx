@@ -15,7 +15,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { useConfirmDialog } from "@/components/ui/confirm-dialog";
 import CmsMediaSearch from "@/components/cms/CmsMediaSearch";
-import { ArrowLeft, ImageIcon, Loader2, Pencil, Plus, Trash2, Upload, X } from "lucide-react";
+import { AlertCircle, ArrowLeft, CheckCircle2, ImageIcon, Loader2, Pencil, Plus, Trash2, Upload, X } from "lucide-react";
 import { FACILITY_ICONS, isFacilityIconId, type FacilityIconId } from "@/lib/facility-icons";
 import { compressImageClient } from "@/lib/client-image-compression";
 import {
@@ -24,6 +24,7 @@ import {
   spaceStatusBadgeClass,
   type CommercialSpaceStatus,
 } from "@/lib/commercial-pipeline";
+import { showAppToast } from "@/components/ui/toast";
 
 type SpaceStatus = CommercialSpaceStatus;
 
@@ -147,7 +148,18 @@ function validateSpace(space: Space): string | null {
   return null;
 }
 
-async function readSaveError(res: Response): Promise<string> {
+type FormNotice = {
+  tone: "error" | "success";
+  title: string;
+  detail?: string;
+};
+
+async function readSaveError(res: Response): Promise<FormNotice> {
+  const fallback: FormNotice = {
+    tone: "error",
+    title: "Unit belum tersimpan",
+    detail: "Periksa isian, lalu coba lagi.",
+  };
   try {
     const data = (await res.json()) as {
       error?: string;
@@ -158,15 +170,49 @@ async function readSaveError(res: Response): Promise<string> {
         const label = FIELD_LABELS[issue.path ?? ""] ?? issue.path ?? "Field";
         return `${label}: ${issue.message ?? "tidak valid"}`;
       });
-      return parts.join(" · ");
+      return {
+        tone: "error",
+        title: "Beberapa field perlu diperbaiki",
+        detail: parts.join(" · "),
+      };
+    }
+    if (res.status === 409 || data.error?.toLowerCase().includes("sudah dipakai")) {
+      return {
+        tone: "error",
+        title: "Kode unit sudah dipakai",
+        detail:
+          data.error ??
+          "Ganti kode unit ke kode yang belum dipakai di stasiun ini, lalu simpan lagi.",
+      };
     }
     if (data.error === "Data tidak valid") {
-      return "Data tidak valid. Periksa kode unit, nama, lantai, dan lokasi.";
+      return {
+        tone: "error",
+        title: "Data unit tidak valid",
+        detail: "Periksa kode unit, nama, lantai, dan lokasi.",
+      };
     }
-    return data.error ?? "Gagal menyimpan unit.";
+    return {
+      tone: "error",
+      title: "Unit belum tersimpan",
+      detail: data.error ?? fallback.detail,
+    };
   } catch {
-    return "Gagal menyimpan unit. Coba refresh halaman atau restart server.";
+    return {
+      tone: "error",
+      title: "Unit belum tersimpan",
+      detail: "Coba refresh halaman atau restart server, lalu simpan lagi.",
+    };
   }
+}
+
+function announceNotice(notice: FormNotice) {
+  showAppToast({
+    type: notice.tone,
+    title: notice.title,
+    description: notice.detail,
+    durationMs: notice.tone === "error" ? 7000 : 4000,
+  });
 }
 
 const PREFERRED_USES_MAX = 12;
@@ -266,7 +312,12 @@ export default function CmsSpacesStationPage() {
   const [uploadingPhoto, setUploadingPhoto] = useState(false);
   const photoInputRef = useRef<HTMLInputElement | null>(null);
   const { confirmDialog, confirmElement } = useConfirmDialog();
-  const [message, setMessage] = useState("");
+  const [notice, setNotice] = useState<FormNotice | null>(null);
+
+  function pushNotice(next: FormNotice) {
+    setNotice(next);
+    announceNotice(next);
+  }
 
   async function load() {
     const [spacesRes, tenantsRes] = await Promise.all([
@@ -303,7 +354,11 @@ export default function CmsSpacesStationPage() {
 
     const validationError = validateSpace(editing);
     if (validationError) {
-      setMessage(validationError);
+      pushNotice({
+        tone: "error",
+        title: "Lengkapi data unit",
+        detail: validationError,
+      });
       return;
     }
 
@@ -321,7 +376,7 @@ export default function CmsSpacesStationPage() {
     }
 
     setSaving(true);
-    setMessage("");
+    setNotice(null);
 
     const isEdit = Boolean(editing.id);
     const res = await cmsFetch(
@@ -335,23 +390,32 @@ export default function CmsSpacesStationPage() {
 
     setSaving(false);
     if (!res.ok) {
-      setMessage(await readSaveError(res));
+      pushNotice(await readSaveError(res));
       return;
     }
 
+    showAppToast({
+      type: "success",
+      title: isEdit ? "Unit berhasil diperbarui" : "Unit baru tersimpan",
+      description: `${editing.code.trim()} · ${editing.name.trim()}`,
+    });
     setEditing(null);
     await load();
   }
 
   async function uploadSpacePhoto(rawFile: File) {
     if (!editing?.id) {
-      setMessage("Simpan unit terlebih dahulu sebelum upload foto.");
+      pushNotice({
+        tone: "error",
+        title: "Simpan unit dulu",
+        detail: "Upload foto tersedia setelah unit tersimpan.",
+      });
       return;
     }
     if (uploadingPhoto) return;
 
     setUploadingPhoto(true);
-    setMessage("");
+    setNotice(null);
     try {
       const file = await compressImageClient(rawFile, {
         maxWidth: 1600,
@@ -378,14 +442,26 @@ export default function CmsSpacesStationPage() {
               }
             : prev
         );
-        setMessage("Foto unit berhasil diupload.");
+        pushNotice({
+          tone: "success",
+          title: "Foto unit terunggah",
+          detail: "Gambar unit siap dipakai di tur dan modal detail.",
+        });
         await load();
       } else {
-        setMessage(data?.error ?? "Upload foto gagal.");
+        pushNotice({
+          tone: "error",
+          title: "Upload foto gagal",
+          detail: data?.error ?? "Coba ulang dengan JPEG/PNG/WebP di bawah 10 MB.",
+        });
       }
     } catch (error) {
       const detail = error instanceof Error && error.message ? ` (${error.message})` : "";
-      setMessage(`Gagal upload foto unit. Pakai JPEG/PNG/WebP di bawah 10 MB.${detail}`);
+      pushNotice({
+        tone: "error",
+        title: "Upload foto gagal",
+        detail: `Pakai JPEG/PNG/WebP di bawah 10 MB.${detail}`,
+      });
     } finally {
       setUploadingPhoto(false);
       if (photoInputRef.current) photoInputRef.current.value = "";
@@ -442,7 +518,7 @@ export default function CmsSpacesStationPage() {
         toolbar={
           <Button
             onClick={() => {
-              setMessage("");
+              setNotice(null);
               setEditing(createDraft());
             }}
             className={cmsUi.primaryBtn}
@@ -506,7 +582,7 @@ export default function CmsSpacesStationPage() {
                         variant="outline"
                         className={cmsUi.outlineBtn}
                         onClick={() => {
-                          setMessage("");
+                          setNotice(null);
                           setEditing({
                             ...space,
                             nearbyFacilities: normalizeFacilities(space.nearbyFacilities),
@@ -750,14 +826,37 @@ export default function CmsSpacesStationPage() {
                   <Textarea value={editing.description ?? ""} onChange={(e) => setEditing({ ...editing, description: e.target.value })} className="mt-2 min-h-28 border-[var(--work-line)] bg-[var(--work-subtle)]" />
                 </div>
               </div>
-              {message && <p className="mt-4 text-sm text-amber-300">{message}</p>}
             </div>
 
-            <div className="flex items-center justify-end gap-2 border-t border-[var(--work-line)] px-6 py-4">
-              <Button variant="ghost" onClick={() => setEditing(null)}>Batal</Button>
-              <Button onClick={saveSpace} disabled={saving} className="bg-[#E31E2D] hover:bg-[#c41926]">
-                {saving ? "Menyimpan..." : "Simpan Unit"}
-              </Button>
+            <div className="space-y-3 border-t border-[var(--work-line)] px-6 py-4">
+              {notice ? (
+                <div
+                  role={notice.tone === "error" ? "alert" : "status"}
+                  className={`flex items-start gap-2.5 rounded-xl border px-3.5 py-3 text-sm ${
+                    notice.tone === "error"
+                      ? "border-red-200 bg-red-50 text-red-950"
+                      : "border-emerald-200 bg-emerald-50 text-emerald-950"
+                  }`}
+                >
+                  {notice.tone === "error" ? (
+                    <AlertCircle aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-red-600" />
+                  ) : (
+                    <CheckCircle2 aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-emerald-600" />
+                  )}
+                  <div className="min-w-0">
+                    <p className="font-semibold leading-snug">{notice.title}</p>
+                    {notice.detail ? (
+                      <p className="mt-0.5 leading-snug opacity-90">{notice.detail}</p>
+                    ) : null}
+                  </div>
+                </div>
+              ) : null}
+              <div className="flex items-center justify-end gap-2">
+                <Button variant="ghost" onClick={() => setEditing(null)}>Batal</Button>
+                <Button onClick={saveSpace} disabled={saving} className="bg-[#E31E2D] hover:bg-[#c41926]">
+                  {saving ? "Menyimpan..." : "Simpan Unit"}
+                </Button>
+              </div>
             </div>
           </div>
         </div>
@@ -772,7 +871,7 @@ function Field({ label, children, required }: { label: string; children: React.R
     <div>
       <Label>
         {label}
-        {required ? <span className="text-amber-400"> *</span> : null}
+        {required ? <span className="text-[#D81435]"> *</span> : null}
       </Label>
       <div className="mt-2">{children}</div>
     </div>

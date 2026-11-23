@@ -89,6 +89,7 @@ export default function SpaceInquiryForm({ spaceId, trainRentalSpaceId, trainInq
   const [authAttempt, setAuthAttempt] = useState(0);
   const [submission, setSubmission] = useState<Submission>({ kind: initialStage });
   const [accountMode, setAccountMode] = useState<"register" | "login">("register");
+  const [acceptPrivacy, setAcceptPrivacy] = useState(false);
   const [loginError, setLoginError] = useState("");
   const [loggingIn, setLoggingIn] = useState(false);
   const [form, setForm] = useState({ contactName: "", companyName: "", phone: "", email: "", password: "", businessUse: trainRentalSpaceId ? "Lainnya" : "Vending Machine", customBusinessUse: "", applicantStatusId: "", representedBrand: "", businessCategoryId: "", businessCategoryOther: "", message: "" });
@@ -238,6 +239,9 @@ export default function SpaceInquiryForm({ spaceId, trainRentalSpaceId, trainInq
     if (!partner) {
       const password = passwordSchema.safeParse(form.password);
       if (!password.success) nextErrors.password = password.error.issues[0].message;
+      if (accountMode === "register" && !acceptPrivacy) {
+        nextErrors.acceptPrivacy = "Centang persetujuan Kebijakan Privasi Mitra untuk mendaftar.";
+      }
     }
     setErrors(nextErrors);
     if (Object.keys(nextErrors).length || !parsed.success) {
@@ -263,7 +267,14 @@ export default function SpaceInquiryForm({ spaceId, trainRentalSpaceId, trainInq
           ...(trainRentalSpaceId ? { trainRentalSpaceId, trainInquiry: submission.trainInquiry } : { spaceId }), contactName: data.contactName, companyName: data.companyName, phone: data.phone,
           businessType: data.businessType,
           message: data.message || undefined,
-          ...(!partner ? { email: data.email, password: form.password, ...(spaceId ? { spaceRequirement: `${area} m²` } : {}) } : {}),
+          ...(!partner
+            ? {
+                email: data.email,
+                password: form.password,
+                acceptPrivacy: true,
+                ...(spaceId ? { spaceRequirement: `${area} m²` } : {}),
+              }
+            : {}),
         }),
       });
       const body: unknown = await response.json().catch(() => null);
@@ -360,7 +371,46 @@ export default function SpaceInquiryForm({ spaceId, trainRentalSpaceId, trainInq
           <div role="group" aria-label={t("Akun mitra")} className="grid grid-cols-2 gap-1 rounded-lg bg-slate-100 p-1">
             {(["register", "login"] satisfies ("register" | "login")[]).map(mode => <button key={mode} type="button" aria-pressed={accountMode === mode} disabled={loggingIn} onClick={() => { setAccountMode(mode); setLoginError(""); setErrors({}); }} className={cn("min-h-11 rounded-md px-3 text-sm font-medium transition", accountMode === mode ? "bg-white text-slate-900 shadow-sm" : "text-slate-600 hover:text-slate-900")}>{mode === "register" ? t("Daftar akun") : t("Sudah punya akun? Masuk")}</button>)}
           </div>
-          <GoogleSignInButton label={accountMode === "login" ? t("Masuk dengan Google") : t("Daftar dengan Google")} className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-slate-800 hover:bg-slate-50 disabled:opacity-60" disabled={loggingIn} onSuccess={acceptLogin} onError={setLoginError} />
+          <label className="flex cursor-pointer items-start gap-2.5 rounded-xl border border-slate-200 bg-slate-50/80 px-3 py-2.5">
+            <input
+              type="checkbox"
+              checked={acceptPrivacy}
+              onChange={(event) => {
+                setAcceptPrivacy(event.target.checked);
+                setErrors((current) => ({ ...current, acceptPrivacy: "" }));
+                if (event.target.checked) setLoginError("");
+              }}
+              className="mt-0.5 size-4 shrink-0 rounded border-slate-300 accent-[#E31E2D]"
+              required={accountMode === "register"}
+            />
+            <span className="text-xs leading-relaxed text-slate-600">
+              {t("Saya menyetujui")}{" "}
+              <Link
+                href="/privacy-mitra"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="font-semibold text-[#E31E2D] underline-offset-2 hover:underline"
+                onClick={(event) => event.stopPropagation()}
+              >
+                {t("Kebijakan Privasi Mitra")}
+              </Link>
+              {accountMode === "login" ? "." : t(" terkait pemrosesan data pribadi.")}
+            </span>
+          </label>
+          {errors.acceptPrivacy && (
+            <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-700">
+              {t(errors.acceptPrivacy)}
+            </p>
+          )}
+          <GoogleSignInButton
+            label={accountMode === "login" ? t("Masuk dengan Google") : t("Daftar dengan Google")}
+            className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-slate-800 hover:bg-slate-50 disabled:opacity-60"
+            disabled={loggingIn}
+            acceptPrivacy={acceptPrivacy}
+            requirePrivacyConsent
+            onSuccess={acceptLogin}
+            onError={setLoginError}
+          />
           <p className="text-center text-xs text-slate-500">{t("atau dengan email")}</p>
         </div>}
         {loginError && <p role="alert" className="mb-3 rounded-lg bg-red-50 p-3 text-sm text-red-700">{t(loginError)}</p>}

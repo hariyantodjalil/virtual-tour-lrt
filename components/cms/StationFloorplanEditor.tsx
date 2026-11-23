@@ -10,7 +10,7 @@ import FloorplanImage from "@/components/tour/FloorplanImage";
 import { cmsFetch } from "@/lib/cms-fetch";
 import { cmsUi } from "@/lib/cms-ui";
 import { concourseAssetCode, type ConcourseSlot } from "@/lib/concourse-plan";
-import { newPlacedAssetId, type FloorPlanLayer, type PlacedAsset, type StationFloorplanData } from "@/lib/station-floorplan";
+import { floorplanCanvasWidthCss, newPlacedAssetId, type FloorPlanLayer, type PlacedAsset, type StationFloorplanData } from "@/lib/station-floorplan";
 
 type SpaceRow = {
   id: string;
@@ -58,12 +58,14 @@ const directions: Record<string, [number, number]> = {
   ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1],
 };
 
-export default function StationFloorplanEditor({ stationId, open, onClose, embedded = false }: {
+export default function StationFloorplanEditor({ stationId, open, onClose, embedded = false, onFloorplanSaved }: {
   stationId: string;
   open: boolean;
   onClose: () => void;
   /** Render panel tanpa Dialog sendiri; dipakai dialog Denah & Minimap bertab. */
   embedded?: boolean;
+  /** Dipanggil setelah save/upload/delete sukses agar tab Posisi Scene bisa refresh acuan unit. */
+  onFloorplanSaved?: () => void;
 }) {
   const endpoint = `/api/cms/virtual-tour/${encodeURIComponent(stationId)}/floorplan`;
   const { confirmDialog, confirmElement } = useConfirmDialog();
@@ -227,6 +229,7 @@ export default function StationFloorplanEditor({ stationId, open, onClose, embed
       setPayload({ ...payload, data: result.data, updatedAt: result.updatedAt });
       if (operation !== "save") selectLayer(result.layer?.id ?? result.data.floorPlans[0]?.id ?? "");
       setNotice(operation === "upload" ? "Denah diunggah." : operation === "delete" ? "Layer dihapus." : "Denah disimpan.");
+      onFloorplanSaved?.();
     } catch {
       setError("Koneksi terputus. Periksa jaringan lalu coba lagi.");
     } finally {
@@ -314,7 +317,7 @@ export default function StationFloorplanEditor({ stationId, open, onClose, embed
                       event.preventDefault();
                       placeAtPointer(layer, event.currentTarget.getBoundingClientRect(), event.clientX, event.clientY);
                     }}
-                    style={{ aspectRatio: layer.width / layer.height, width: `min(100%, ${52 * layer.width / layer.height}dvh)` }}>
+                    style={{ aspectRatio: layer.width / layer.height, width: floorplanCanvasWidthCss(layer.width, layer.height) }}>
                     {/* Gambar di luar <button disabled> — Chrome mengaburkan isi tombol disabled. */}
                     <FloorplanImage key={layer.id} src={layer.url} name={layer.name} onLoad={() => setLoadedLayer(layer.id)} />
                     <button ref={mapTargetRef} type="button" aria-label="Tempatkan pin pada denah. Gunakan tombol panah lalu Enter."

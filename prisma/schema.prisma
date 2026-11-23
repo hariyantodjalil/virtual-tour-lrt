@@ -39,10 +39,30 @@ model User {
   tenantLeads TenantLead[]
   tenants     Tenant[]
   feedbacks   PartnerFeedback[]
+  smartMatchUsage SmartMatchDailyUsage?
   createdAt   DateTime          @default(now())
   updatedAt   DateTime          @updatedAt
 
   @@map("users")
+}
+
+model SmartMatchDailyUsage {
+  userId    String   @id @map("user_id")
+  usageDate DateTime @map("usage_date") @db.Date
+  used      Int
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("smart_match_daily_usage")
+}
+
+model AiUsageWindow {
+  scope       String
+  subject     String
+  windowStart DateTime @map("window_start")
+  used        Int
+
+  @@id([scope, subject])
+  @@map("ai_usage_windows")
 }
 
 model Station {

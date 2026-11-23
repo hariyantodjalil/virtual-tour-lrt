@@ -1,0 +1,224 @@
+.shell {
+  position: relative;
+}
+
+.bloom {
+  pointer-events: none;
+  position: absolute;
+  inset: -12% auto auto -8%;
+  z-index: 0;
+  width: min(28rem, 70vw);
+  height: min(18rem, 40vw);
+  border-radius: 999px;
+  background:
+    radial-gradient(circle at 30% 40%, color-mix(in srgb, var(--signal) 42%, transparent), transparent 62%),
+    radial-gradient(circle at 70% 60%, color-mix(in srgb, var(--led) 22%, transparent), transparent 70%);
+  filter: blur(28px);
+  opacity: 0.7;
+}
+
+.header,
+.form,
+.results {
+  position: relative;
+  z-index: 1;
+}
+
+.panel {
+  display: grid;
+  grid-template-rows: 1fr;
+}
+
+.panel[hidden] {
+  display: none;
+}
+
+.panel:is([data-starting-style], [data-ending-style]) {
+  grid-template-rows: 0fr;
+}
+
+.panel > div {
+  min-height: 0;
+  overflow: hidden;
+}
+
+.form {
+  border: 1px solid color-mix(in srgb, var(--fog) 22%, transparent);
+  background:
+    linear-gradient(
+      165deg,
+      color-mix(in srgb, var(--panel) 88%, transparent) 0%,
+      color-mix(in srgb, var(--concourse) 92%, transparent) 55%,
+      color-mix(in srgb, var(--void) 78%, transparent) 100%
+    );
+  box-shadow:
+    0 1px 0 color-mix(in srgb, var(--ink) 8%, transparent) inset,
+    0 18px 48px color-mix(in srgb, var(--void) 55%, transparent);
+  backdrop-filter: blur(14px);
+}
+
+.categoryChip {
+  position: relative;
+  overflow: hidden;
+}
+
+.categoryChip::after {
+  content: "";
+  position: absolute;
+  inset: auto 12% 0;
+  height: 2px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--led) 80%, white);
+  opacity: 0;
+  transform: scaleX(0.4);
+}
+
+:global(input:checked) + .categoryChip::after {
+  opacity: 1;
+  transform: scaleX(1);
+}
+
+.submitBtn {
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+}
+
+.submitBtn::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: linear-gradient(
+    110deg,
+    transparent 20%,
+    color-mix(in srgb, white 22%, transparent) 45%,
+    transparent 70%
+  );
+  transform: translateX(-120%);
+  opacity: 0;
+}
+
+.loadingForm {
+  opacity: 0.86;
+}
+
+.results {
+  border: 1px solid color-mix(in srgb, var(--fog) 20%, transparent);
+  background: color-mix(in srgb, var(--concourse) 92%, transparent);
+  box-shadow: 0 16px 40px color-mix(in srgb, var(--void) 48%, transparent);
+  backdrop-filter: blur(12px);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .bloom {
+    animation: bloomPulse 5.5s ease-in-out infinite;
+  }
+
+  .header {
+    animation: riseIn 520ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+
+  .form {
+    animation: riseIn 560ms cubic-bezier(0.22, 1, 0.36, 1) 70ms both;
+  }
+
+  .panel {
+    transition: grid-template-rows 220ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  .categoryChip {
+    transition:
+      border-color 160ms ease,
+      background-color 160ms ease,
+      transform 160ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  .categoryChip::after {
+    transition:
+      opacity 180ms ease,
+      transform 220ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  .categoryChip:hover {
+    transform: translateY(-1px);
+  }
+
+  :global(input:checked) + .categoryChip :global(svg) {
+    transform: scale(1.08);
+  }
+
+  .categoryChip :global(svg) {
+    transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  .submitBtn::before {
+    transition: opacity 120ms ease;
+  }
+
+  .submitBtn[aria-busy="true"]::before {
+    opacity: 1;
+    animation: sweep 1.1s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+  }
+
+  .loadingForm {
+    transition: opacity 180ms ease;
+  }
+
+  .resultCard {
+    animation: arrive 280ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+
+  .resultCard:nth-child(2) {
+    animation-delay: 50ms;
+  }
+
+  .resultCard:nth-child(3) {
+    animation-delay: 100ms;
+  }
+
+}
+
+@keyframes bloomPulse {
+  0%,
+  100% {
+    opacity: 0.55;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.85;
+    transform: scale(1.06);
+  }
+}
+
+@keyframes riseIn {
+  from {
+    opacity: 0;
+    transform: translateY(14px);
+    filter: blur(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+    filter: blur(0);
+  }
+}
+
+@keyframes arrive {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+    filter: blur(3px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+    filter: blur(0);
+  }
+}
+
+@keyframes sweep {
+  to {
+    transform: translateX(120%);
+  }
+}

@@ -3,6 +3,7 @@
 import { useTourLanguage } from "@/components/tour/TourLanguageProvider";
 import { createPortal } from "react-dom";
 import { useState } from "react";
+import Link from "next/link";
 import { Eye, EyeOff, Lock, Mail, User, X } from "lucide-react";
 
 type AuthUser = { id: string; email: string; name: string; role: string };
@@ -29,6 +30,7 @@ export default function RegisterModal({
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [remember, setRemember] = useState(false);
+  const [acceptPrivacy, setAcceptPrivacy] = useState(false);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
 
@@ -40,16 +42,26 @@ export default function RegisterModal({
     setError("");
 
     try {
+      if (!acceptPrivacy) {
+        setLoading(false);
+        setError(t("Centang persetujuan Kebijakan Privasi Mitra untuk mendaftar."));
+        return;
+      }
+
       const res = await fetch("/api/auth/register", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email, name, password, remember }),
+        body: JSON.stringify({ email, name, password, remember, acceptPrivacy: true }),
       });
       const data = await res.json();
       setLoading(false);
 
       if (!res.ok) {
-        setError(data.message ?? data.error ?? "Pendaftaran gagal");
+        const detailMessage =
+          Array.isArray(data.details) && typeof data.details[0]?.message === "string"
+            ? data.details[0].message
+            : null;
+        setError(data.message ?? detailMessage ?? data.error ?? "Pendaftaran gagal");
         return;
       }
 
@@ -195,11 +207,37 @@ export default function RegisterModal({
             </button>
           </div>
 
+          <label className="flex cursor-pointer items-start gap-2">
+            <input
+              type="checkbox"
+              checked={acceptPrivacy}
+              onChange={(e) => {
+                setAcceptPrivacy(e.target.checked);
+                if (e.target.checked) setError("");
+              }}
+              required
+              className="mt-0.5 size-3.5 shrink-0 rounded-[4px] border border-white bg-white/[0.06] accent-[#d32f2f]"
+            />
+            <span className="text-[9px] leading-relaxed text-white/90">
+              {t("Saya menyetujui")}{" "}
+              <Link
+                href="/privacy-mitra"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="font-semibold text-[#ff6b6b] underline-offset-2 hover:underline"
+                onClick={(e) => e.stopPropagation()}
+              >
+                {t("Kebijakan Privasi Mitra")}
+              </Link>
+              .
+            </span>
+          </label>
+
           {error && <p className="text-center text-[10px] text-red-300">{t(error)}</p>}
 
           <button
             type="submit"
-            disabled={loading}
+            disabled={loading || !acceptPrivacy}
             className="h-9 w-full rounded-[9px] text-[11px] font-semibold tracking-wide text-white shadow-[0_6px_24px_rgba(211,47,47,0.4)] transition hover:brightness-110 disabled:opacity-60"
             style={{
               backgroundImage: "linear-gradient(171deg, #d32f2f 0%, #b71c1c 100%)",
@@ -219,6 +257,8 @@ export default function RegisterModal({
 
         <GoogleSignInButton
           remember={remember}
+          acceptPrivacy={acceptPrivacy}
+          requirePrivacyConsent
           onSuccess={(u) => {
             announceAuthLogin(u, "login");
             onSuccess?.(u);

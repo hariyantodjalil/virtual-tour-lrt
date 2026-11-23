@@ -47,7 +47,9 @@ import { findFacilityHotspotPlacement } from "@/lib/facility-hotspot-locate";
 import { FACILITY_ICONS, type FacilityIconId } from "@/lib/facility-icons";
 import type { SpaceAvailabilityStatus } from "@/lib/space-availability";
 import { useCommercialProfile } from "@/components/commercial/CommercialProfileProvider";
+import { useRenoAssistantOptional } from "@/components/commercial/RenoAssistantProvider";
 import { getTourLocationBreadcrumb } from "@/lib/tour-location-breadcrumb";
+import { isSmartMatchUnitLink, RENO_FROM_QUERY } from "@/lib/reno-session";
 
 type Space = {
   id: string;
@@ -99,12 +101,15 @@ export default function StationTourClient({
 }: Props) {
   const { t } = useTourLanguage();
   const isMobile = useMobileTour();
-  const [minimapOpen, setMinimapOpen] = useState(false);
+  /** Denah default tampil; hanya mati jika user off lewat tombol / tutup denah. */
+  const [minimapOpen, setMinimapOpen] = useState(true);
   const minimapRef = useRef<HTMLDivElement>(null);
   const [clickedHotspot, setClickedHotspot] = useState<SpaceHotspotTarget>();
   const commercialProfile = useCommercialProfile();
+  const reno = useRenoAssistantOptional();
   const router = useRouter();
   const searchParams = useSearchParams();
+  const renoUnitExplainedRef = useRef<string | null>(null);
   const initialPlacement = findScenePlacement(stationInfo.levels, stationInfo.defaultSceneId ?? stationInfo.scenes[0]?.id ?? "");
   const firstLevel = initialPlacement?.level ?? stationInfo.levels[0];
   const firstScene =
@@ -117,17 +122,28 @@ export default function StationTourClient({
   const [pickerOpen, setPickerOpen] = useState(
     () => searchParams.get("pilih") === "1" || searchParams.get("pilih") === "true"
   );
-  const [selectedSpace, setSelectedSpace] = useState<Space | null>(() => {
+  const unitFromUrl = (() => {
     const unitId = searchParams.get("unit");
     if (!unitId) return null;
     return spaces.find((item) => item.id === unitId) ?? null;
-  });
+  })();
+  const unitHotspot = unitFromUrl
+    ? findSpaceHotspotPlacement(stationInfo.scenes, unitFromUrl.code, unitFromUrl.primaryHotspot)
+    : null;
+  const unitScenePlacement = unitHotspot
+    ? findScenePlacement(stationInfo.levels, unitHotspot.sceneId)
+    : null;
+  const [selectedSpace, setSelectedSpace] = useState<Space | null>(unitFromUrl);
   const [selectedAd, setSelectedAd] = useState<AdHotspotPayload | null>(null);
   const selectedAdSpace = selectedAd?.spaceCode ? spaces.find(space => space.code === selectedAd.spaceCode) : undefined;
   const [infoPopup, setInfoPopup] = useState<{ title: string; description: string } | null>(null);
-  const [activeSceneId, setActiveSceneId] = useState(firstScene);
+  const [activeSceneId, setActiveSceneId] = useState(unitHotspot?.sceneId ?? firstScene);
   const [activeAreaId, setActiveAreaId] = useState<string | null>(
-    initialPlacement?.area?.id ?? firstLevel?.areas[0]?.id ?? null
+    unitScenePlacement?.area?.id
+      ?? unitScenePlacement?.level.areas[0]?.id
+      ?? initialPlacement?.area?.id
+      ?? firstLevel?.areas[0]?.id
+      ?? null
   );
 
   const [unitsOpen, setUnitsOpen] = useState(false);
@@ -138,9 +154,10 @@ export default function StationTourClient({
     yaw: number;
     pitch: number;
     hfov?: number;
-  } | null>(null);
-  const [focusToken, setFocusToken] = useState(0);
+  } | null>(unitHotspot ? { yaw: unitHotspot.yaw, pitch: unitHotspot.pitch } : null);
+  const [focusToken, setFocusToken] = useState(unitHotspot ? 1 : 0);
   const [activeFacilityId, setActiveFacilityId] = useState<FacilityIconId | null>(null);
+  const focusedUnitParamRef = useRef(unitFromUrl?.id ?? null);
 
   const availableCount = spaces.filter((s) => s.status === "TERSEDIA").length;
   const commercialContactPhone =
@@ -163,8 +180,10 @@ export default function StationTourClient({
     !primaryFloorOrder.includes(level.slug) && Boolean(minimaps[level.id]))];
   const levelOptions = floorLevels.length ? floorLevels : navigableLevels;
   const hasFacilityPins = stationInfo.scenes.some(scene => scene.hotspots.some(hotspot => hotspot.facilityIcon));
-  const showMinimap = minimapOpen && !uiCleared && !pickerOpen
-    && !selectedSpace && !selectedAd && !infoPopup && !unitsOpen && !facilityOpen;
+  const minimapHiddenForScene = activeMinimap?.hiddenSceneIds?.includes(activeSceneId) ?? false;
+  // Jangan ikat ke selectedSpace: buka/tutup unit tidak boleh mematikan denah tanpa trigger user.
+  const showMinimap = minimapOpen && !minimapHiddenForScene && !uiCleared && !pickerOpen
+    && !selectedAd && !infoPopup && !facilityOpen;
 
   const minimapUnitMarkers = showMinimap && activeMinimap
     ? (floorplan?.placedAssets ?? []).flatMap(asset => {
@@ -258,6 +277,55 @@ export default function StationTourClient({
     setUnitsOpen(false);
   }, [focusOnSpaceHotspot]);
 
+  // Reno "arahkan kesana" — buka unit di tur ini tanpa reload jika stasiun cocok.
+  useEffect(() => {
+    if (!reno?.registerTourShowUnit) return;
+    return reno.registerTourShowUnit((unit) => {
+      if (unit.station.slug !== stationInfo.slug) return false;
+      const space = spaces.find((item) => item.id === unit.id || item.code === unit.code);
+      if (!space) return false;
+      openSpaceFromPanel(space);
+      return true;
+    });
+  }, [reno, stationInfo.slug, spaces, openSpaceFromPanel]);
+
+  // Deep-link ?unit= (Smart Match / daftar unit): fokus kamera ke hotspot tenant, bukan cuma buka modal.
+  // Reno hanya ikut bicara jika from=smart-match (bukan dari daftar unit).
+  useEffect(() => {
+    const unitId = searchParams.get("unit");
+    if (!unitId) {
+      focusedUnitParamRef.current = null;
+      return;
+    }
+    const space = spaces.find((item) => item.id === unitId);
+    if (!space) return;
+
+    if (focusedUnitParamRef.current !== unitId) {
+      focusedUnitParamRef.current = unitId;
+      openSpaceFromPanel(space);
+    }
+
+    const fromSmartMatch = isSmartMatchUnitLink(searchParams.get(RENO_FROM_QUERY));
+    if (!fromSmartMatch || !reno?.explainFocusedUnit) return;
+    if (renoUnitExplainedRef.current === unitId) return;
+    renoUnitExplainedRef.current = unitId;
+    reno.explainFocusedUnit({
+      unit: {
+        id: space.id,
+        code: space.code,
+        name: space.displayName || space.name,
+        type: space.type,
+        area: space.area,
+        monthlyRent: space.monthlyRent ?? null,
+        location: space.location,
+        floor: space.floor,
+        nearestExit: space.nearestExit,
+        nearbyFacilities: space.nearbyFacilities?.slice(0, 8),
+        station: { slug: stationInfo.slug, name: stationInfo.name },
+      },
+    });
+  }, [searchParams, spaces, openSpaceFromPanel, reno, stationInfo.slug, stationInfo.name]);
+
   const openSpaceFromHotspot = useCallback(
     (spaceCode: string, target?: SpaceHotspotTarget) => {
       const space = spaces.find((s) => s.code === spaceCode);
@@ -322,7 +390,8 @@ export default function StationTourClient({
   }
 
   const showTourTools = !uiCleared && !selectedSpace && !selectedAd && (!unitsOpen || isMobile);
-  const showContact = !uiCleared && !unitsOpen && !(isMobile && (facilityOpen || selectedSpace || selectedAd || pickerOpen));
+  // Reno + WA tetap tampil di atas modal/backdrop (tidak ikut blur / tidak disembunyikan).
+  const showContact = !uiCleared;
   const tourTools = (
     <>
       <ToolButton icon="units"
@@ -331,8 +400,8 @@ export default function StationTourClient({
         title={t("Unit Komersial")}
         badge={availableCount}
         onClick={() => {
+          if (!unitsOpen) reno?.closePanel();
           setUnitsOpen((v) => !v);
-          setMinimapOpen(false);
           setFacilityOpen(false);
           if (unitsOpen) {
             setSelectedSpace(null);
@@ -340,7 +409,7 @@ export default function StationTourClient({
         }}
       />
 
-      {levelOptions.length > 0 && (
+      {levelOptions.length > 0 && !minimapHiddenForScene && (
         <ToolButton icon="floor" active={showMinimap} label={t("Denah")} title={t("Denah stasiun")}
           onClick={() => {
             closeSidePanels();
@@ -385,6 +454,9 @@ export default function StationTourClient({
       {showMinimap && (
         <StationMinimap data={activeMinimap} sceneId={activeSceneId} unitMarkers={minimapUnitMarkers}
           levelLabel={minimapLevel?.label} initialYaw={activeScene?.initialView?.yaw ?? 0}
+          positionClassName={reno?.open
+            ? "right-2 top-[5.5rem] max-h-[max(7rem,calc(40dvh-6rem))] w-[min(16rem,calc(100vw-4rem))] max-[360px]:w-[min(13.5rem,calc(100vw-1rem))] sm:left-3 sm:right-auto sm:top-[4.5rem] sm:max-h-[calc(100dvh-7rem)] sm:w-[min(22rem,calc(100vw-27.5rem))] lg:w-[min(22rem,calc(100vw-29.5rem))]"
+            : undefined}
           mapRef={minimapRef} onClose={() => setMinimapOpen(false)}
           levels={levelOptions.map(level => ({ id: level.id, label: level.label }))}
           activeLevelId={minimapLevelId ?? undefined}
@@ -527,17 +599,24 @@ export default function StationTourClient({
         />
       )}
 
-      {(showTourTools || showContact) && (
+      {showTourTools && (
         <footer className="station-tour-footer pointer-events-none absolute inset-x-0 bottom-0 z-[60] flex items-center gap-2 px-3 pb-[max(1.5rem,env(safe-area-inset-bottom))] sm:px-5 sm:pb-[max(2rem,env(safe-area-inset-bottom))]">
-          {showTourTools && <div className="station-tour-tool-rail station-tour-footer-tools">{tourTools}</div>}
-          {showContact && (
-            <ContactPersonFab
-              phone={commercialContactPhone}
-              stationName={stationInfo.name}
-              className="station-tour-footer-contact static ml-auto shrink-0"
-            />
-          )}
+          <div className="station-tour-tool-rail station-tour-footer-tools">{tourTools}</div>
         </footer>
+      )}
+
+      {showContact && (
+        <ContactPersonFab
+          phone={commercialContactPhone}
+          stationName={stationInfo.name}
+          className="fixed bottom-[max(1.25rem,env(safe-area-inset-bottom))] right-3 z-[125] sm:bottom-8 sm:right-5"
+          onRenoClick={reno ? () => {
+            if (!reno.open) setUnitsOpen(false);
+            reno.togglePanel();
+          } : undefined}
+          renoActive={reno?.open || reno?.teaserVisible}
+          renoBusy={reno?.busy}
+        />
       )}
 
       {/* Clear / restore UI — di bawah mini map saat panel terbuka; floating saat UI disembunyikan / panel tertutup */}

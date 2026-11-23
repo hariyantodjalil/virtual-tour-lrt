@@ -36,20 +36,13 @@
       "url": "/virtual-tour/floorplans/cikunir-1/peron.webp",
       "width": 796,
       "height": 465
-    },
-    {
-      "name": "line2",
-      "sourceKey": "virtual-tour/floorplans/cikunir-1/line2.webp",
-      "url": "/virtual-tour/floorplans/cikunir-1/line2.webp",
-      "width": 796,
-      "height": 473
     }
   ],
   "bekasi-barat": [
     {
       "name": "Concourse",
-      "sourceKey": "virtual-tour/floorplans/bekasi-barat/concourse.webp",
-      "url": "/virtual-tour/floorplans/bekasi-barat/concourse.webp",
+      "sourceKey": "virtual-tour/floorplans/bekasi-barat/concourse-v3.webp",
+      "url": "/virtual-tour/floorplans/bekasi-barat/concourse-v3.webp",
       "width": 796,
       "height": 473
     },
@@ -64,13 +57,6 @@
       "name": "line2",
       "sourceKey": "virtual-tour/floorplans/bekasi-barat/line2.webp",
       "url": "/virtual-tour/floorplans/bekasi-barat/line2.webp",
-      "width": 796,
-      "height": 473
-    },
-    {
-      "name": "Ground",
-      "sourceKey": "virtual-tour/floorplans/bekasi-barat/outdoor.webp",
-      "url": "/virtual-tour/floorplans/bekasi-barat/outdoor.webp",
       "width": 796,
       "height": 473
     }
@@ -140,8 +126,8 @@
     },
     {
       "name": "Ground",
-      "sourceKey": "virtual-tour/floorplans/jatimulya/outdoor-v7.webp",
-      "url": "/virtual-tour/floorplans/jatimulya/outdoor-v7.webp",
+      "sourceKey": "virtual-tour/floorplans/jatimulya/outdoor-v10.webp",
+      "url": "/virtual-tour/floorplans/jatimulya/outdoor-v10.webp",
       "width": 796,
       "height": 473
     }

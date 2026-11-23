@@ -19,6 +19,9 @@ const registerSchema = z
     name: z.string().trim().min(2).max(120),
     password: z.string().min(8).max(128),
     remember: z.boolean().optional(),
+    acceptPrivacy: z.boolean().refine((value) => value === true, {
+      message: "Anda harus menyetujui Kebijakan Privasi Mitra untuk mendaftar.",
+    }),
   })
   .strict();
 

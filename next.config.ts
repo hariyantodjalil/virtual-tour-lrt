@@ -2,6 +2,7 @@ import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
   output: "standalone",
+  devIndicators: false,
   serverExternalPackages: ["@prisma/client", "@prisma/adapter-pg", "pg"],
   // Dev cross-origin: tunnel + akses via IP intranet (bukan hanya localhost).
   allowedDevOrigins: [

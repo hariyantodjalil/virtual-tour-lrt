@@ -308,6 +308,8 @@ export const aiPatchRestoreSchema = z
 export const googleAuthSchema = z.object({
   credential: z.string().trim().min(10).max(4096),
   remember: z.boolean().optional(),
+  /** Wajib true saat akun Mitra baru dibuat lewat Google. */
+  acceptPrivacy: z.boolean().optional(),
 }).strict();
 
 export const workflowStepInputSchema = z

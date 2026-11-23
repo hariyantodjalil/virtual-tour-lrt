@@ -27,6 +27,7 @@ import { useCommercialProfile } from "@/components/commercial/CommercialProfileP
 import { SPACE_STATUS_LABELS } from "@/lib/commercial-pipeline";
 import { cn, getWhatsAppUrl } from "@/lib/utils";
 import { resolveSheetSwipe } from "@/lib/sheet-gesture";
+import { preventDismissForRenoChrome, TOUR_DIALOG_BACKDROP_CLASS } from "@/lib/reno-chrome";
 import { FAVORITES_UPDATED_EVENT, isFavoriteSpace, toggleFavoriteSpace } from "@/lib/favorite-spaces";
 import { resolvePublicAssetUrl, shouldUnoptimizeImage } from "@/lib/s3-utils";
 
@@ -422,15 +423,18 @@ export default function SpaceInquiryModal({
   return (
     <Dialog.Root
       open
+      // Non-modal: fokus boleh pindah ke Reno (chat) tanpa dikunci FocusScope.
+      modal={false}
       onOpenChange={(open) => {
         if (!open) requestClose(onClose);
       }}
     >
       <Dialog.Portal container={fullscreen}>
-        <Dialog.Overlay
+        <div
           ref={backdropRef}
+          aria-hidden
           data-motion={closing ? "exit" : "enter"}
-          className="tour-unit-backdrop fixed inset-0 z-[90] bg-black/20 lg:bg-black/30 lg:backdrop-blur-[2px]"
+          className={TOUR_DIALOG_BACKDROP_CLASS}
         />
         <Dialog.Content
           ref={sheetRef}
@@ -449,6 +453,9 @@ export default function SpaceInquiryModal({
             event.preventDefault();
             if (previousFocus.current instanceof HTMLElement) previousFocus.current.focus();
           }}
+          onPointerDownOutside={preventDismissForRenoChrome}
+          onInteractOutside={preventDismissForRenoChrome}
+          onFocusOutside={preventDismissForRenoChrome}
           onKeyDown={(event) => event.stopPropagation()}
           className={cn(
             "tour-unit-modal fixed inset-x-0 bottom-0 z-[91] flex min-h-[min(32rem,calc(100dvh-3.5rem))] max-h-[calc(100dvh-0.75rem)] w-full max-w-[1100px] translate-y-[var(--sheet-drag-y,0px)] flex-col overflow-clip rounded-t-3xl bg-white text-[#0B1220] shadow-[0_24px_64px_rgba(15,23,42,0.25)] outline-none transition-[translate,height] duration-200 ease-out data-[dragging=true]:transition-none motion-reduce:transition-none lg:inset-x-auto lg:top-1/2 lg:bottom-auto lg:left-1/2 lg:h-[min(760px,calc(100dvh-4rem))] lg:min-h-0 lg:max-h-[calc(100dvh-1.5rem)] lg:w-[calc(100%-1.5rem)] lg:-translate-x-1/2 lg:-translate-y-1/2 lg:rounded-2xl",

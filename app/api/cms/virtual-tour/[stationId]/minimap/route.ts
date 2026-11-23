@@ -40,7 +40,8 @@ export async function GET(request: NextRequest, { params }: Context) {
   const parsedFloorplan = floorplan?.isActive ? parseStationFloorplanData(floorplan.data) : undefined;
   const dbLayers = parsedFloorplan?.floorPlans ?? (floorplan ? [] : undefined);
   const assets = minimapAssets(level.station.slug, dbLayers, levelId ?? undefined);
-  const positions = parseMinimapConfig(level.minimap)?.positionsBySource ?? {};
+  const config = parseMinimapConfig(level.minimap);
+  const positions = config?.positionsBySource ?? {};
   const selectedAsset = resolveStationMinimap(level.station.slug, level, dbLayers)?.asset;
   const placements = includeUnitPlacements
     ? (parsedFloorplan?.placedAssets ?? []).filter((asset) =>
@@ -126,7 +127,12 @@ export async function GET(request: NextRequest, { params }: Context) {
   return NextResponse.json({
     assets,
     selectedSourceKey: selectedAsset?.sourceKey ?? null,
-    ...(includeUnitPlacements ? { selectedLayerId: selectedAsset?.layerId ?? null, unitPlacements } : {}),
+    ...(includeUnitPlacements ? {
+      selectedLayerId: selectedAsset?.layerId ?? null,
+      sceneId,
+      hidden: !!sceneId && (config?.hiddenSceneIds?.includes(sceneId) ?? false),
+      unitPlacements,
+    } : {}),
     pointBySource: Object.fromEntries(assets.map(asset => [
       asset.sourceKey, sceneId && Object.hasOwn(positions[asset.sourceKey] ?? {}, sceneId)
         ? positions[asset.sourceKey][sceneId] : null,
@@ -162,10 +168,13 @@ export async function PUT(request: NextRequest, { params }: Context) {
     const dbLayers = floorplan ? floorplan.isActive ? parseStationFloorplanData(floorplan.data).floorPlans : [] : undefined;
     if (!minimapAssets(level.station.slug, dbLayers, levelId ?? undefined).some(asset => asset.sourceKey === sourceKey)) return "invalid";
 
-    const positionsBySource = parseMinimapConfig(level.minimap)?.positionsBySource ?? {};
+    const config = parseMinimapConfig(level.minimap);
+    const positionsBySource = config?.positionsBySource ?? {};
     await tx.virtualTourLevel.update({
       where: { id: levelId },
       data: { minimap: {
+        ...config,
+        ...(config?.hiddenSceneIds ? { hiddenSceneIds: config.hiddenSceneIds.filter(id => id !== sceneId) } : {}),
         sourceKey,
         positionsBySource: {
           ...positionsBySource,

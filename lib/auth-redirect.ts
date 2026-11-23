@@ -13,7 +13,7 @@ export function sanitizeAuthRedirect(raw: string | null | undefined): string | n
   if (target.origin !== AUTH_REDIRECT_BASE || target.pathname !== pathname) return null;
 
   const section = pathname.split("/", 3)[1];
-  if (section && !RETURN_SECTIONS.has(section)) return null;
+  if (section && !RETURN_SECTIONS.has(section) && pathname !== "/komersial") return null;
   if (pathname === "/cms/login" || pathname === "/cms/login/") return null;
 
   return target.pathname + target.search + target.hash;

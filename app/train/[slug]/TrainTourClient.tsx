@@ -9,6 +9,7 @@ import VirtualTourViewer from "@/components/tour/VirtualTourViewer";
 import TourLeftPanel from "@/components/tour/TourLeftPanel";
 import TrainFormationMap from "@/components/tour/TrainFormationMap";
 import ContactPersonFab from "@/components/tour/ContactPersonFab";
+import { useRenoAssistantOptional } from "@/components/commercial/RenoAssistantProvider";
 import InTourInfoPopup from "@/components/tour/InTourInfoPopup";
 import TrainRentalSpaceDetail from "@/components/train/TrainRentalSpaceDetail";
 import TrainTourPanel from "@/components/train/TrainTourPanel";
@@ -31,6 +32,7 @@ const mediaFilterClass = "min-h-10 rounded-lg border border-slate-200 px-3 text-
 
 export default function TrainTourClient({ trainInfo, rentalSpaces, editorHref }: Props) {
   const { t, content } = useTourLanguage();
+  const reno = useRenoAssistantOptional();
   const searchParams = useSearchParams();
   const firstScene = trainInfo.levels[0]?.areas[0]?.sceneIds[0] ?? trainInfo.levels[0]?.sceneIds[0] ?? trainInfo.scenes[0]?.id;
   const [activeLevelId, setActiveLevelId] = useState(trainInfo.levels[0]?.id ?? "");
@@ -159,11 +161,19 @@ export default function TrainTourClient({ trainInfo, rentalSpaces, editorHref }:
           </div>}
           <div className="pointer-events-auto flex shrink-0 items-center gap-2 pb-1.5 md:absolute md:right-0 md:bottom-0">
             <div ref={setAutoRotateControlContainer} className="flex size-11 items-center justify-center" />
-            <ContactPersonFab compact className="static" />
           </div>
         </div>
       </footer>
     </>}
+    {!uiCleared && (
+      <ContactPersonFab
+        compact
+        className="fixed bottom-[max(1rem,env(safe-area-inset-bottom))] right-3 z-[125] sm:bottom-5 sm:right-5"
+        onRenoClick={reno ? reno.togglePanel : undefined}
+        renoActive={reno?.open || reno?.teaserVisible}
+        renoBusy={reno?.busy}
+      />
+    )}
     {uiCleared && <button type="button" onClick={() => setUiCleared(false)} className={toolClass + " absolute bottom-5 left-3 z-[70] sm:left-5"} aria-label={t("Tampilkan UI")} title={t("Tampilkan UI")}><Eye className="size-5" /></button>}
     {panel === "info" && <TrainTourPanel title={t("Informasi kereta")} centered compact onClose={() => setPanel(null)}>
       <div className="min-h-0 overflow-y-auto overscroll-contain">

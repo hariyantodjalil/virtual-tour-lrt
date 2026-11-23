@@ -70,3 +70,10 @@ scripts/tmp-diff-out/
 scripts/**/tmp-*
 tmp/
 
+
+# Local Smart Match model lab settings
+.data/
+
+tmp-floorplan-research/*
+
+docs/*

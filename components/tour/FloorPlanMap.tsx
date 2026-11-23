@@ -12,6 +12,7 @@ import FloorplanImage from "./FloorplanImage";
 import { CONCOURSE_LABELS, CONCOURSE_SECTIONS, concourseAssetCode, type ConcourseLayout, type ConcourseSlot } from "@/lib/concourse-plan";
 import { SPACE_TYPE_LABELS } from "@/lib/commercial-pipeline";
 import type { SpaceAvailabilityStatus } from "@/lib/space-availability";
+import { preventDismissForRenoChrome, TOUR_DIALOG_BACKDROP_CLASS } from "@/lib/reno-chrome";
 import { resolvePublicAssetUrl } from "@/lib/s3-utils";
 import type { FloorPlanLayer, PlacedAsset, StationFloorplanData } from "@/lib/station-floorplan";
 
@@ -40,7 +41,7 @@ const STATUS = {
 function statusStyle(status?: SpaceAvailabilityStatus) {
   if (!status) return "border-dashed border-slate-400 bg-white text-slate-600";
   if (status === "TERSEDIA") return "border-emerald-300 bg-emerald-100 text-emerald-900";
-  return "border-slate-300 bg-slate-200 text-slate-800";
+  return "border-red-300 bg-red-100 text-red-900";
 }
 
 const planWidth = 760;
@@ -99,7 +100,9 @@ export default function FloorPlanMap({
   const layers = floorplan?.floorPlans.filter((layer) => layer.isActive !== false) ?? [];
   const activeLayer: FloorPlanLayer | undefined = layers.find((layer) => layer.id === layerId) ?? layers[0];
   const mapAssets = (floorplan?.placedAssets ?? []).filter(asset => asset.kind !== "scene");
-  const hasCanvas = layers.length > 0 && (!layout || mapAssets.some(asset => layers.some(layer => layer.id === asset.floorPlanId)));
+  // Denah 2D (S3 layer) lebih diutamakan daripada skema tipikal A/B/C.
+  // Skema tipikal hanya fallback jika stasiun belum punya layer denah.
+  const hasCanvas = layers.length > 0;
   const useCanvas = Boolean(activeLayer && hasCanvas);
   const layerReady = useCanvas && loadedLayer === activeLayer?.id && failedLayer !== activeLayer?.id;
   const showLayerTabs = hasCanvas && layers.length > 1;
@@ -275,7 +278,7 @@ export default function FloorPlanMap({
       {hasMappedSpaces && (
         <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-600">
           <span className="inline-flex items-center gap-2"><span aria-hidden="true" className="size-2.5 rounded-full bg-emerald-700" />{t("Tersedia")}</span>
-          <span className="inline-flex items-center gap-2"><span aria-hidden="true" className="size-2.5 rounded-full bg-[#1B3A6B]" />{t("Tidak tersedia")}</span>
+          <span className="inline-flex items-center gap-2"><span aria-hidden="true" className="size-2.5 rounded-full bg-[#9B1B1F]" />{t("Tidak tersedia")}</span>
         </div>
       )}
       {selected && <div className="rounded-lg border border-slate-200 px-4 py-3" aria-live="polite">
@@ -400,10 +403,16 @@ export default function FloorPlanMap({
     {content}
   </MobileTourSheet>;
   const fullscreen = typeof document !== "undefined" && document.fullscreenElement instanceof HTMLElement ? document.fullscreenElement : undefined;
-  return <Dialog.Root open onOpenChange={open => { if (!open) onClose(); }}>
+  return <Dialog.Root open modal={false} onOpenChange={open => { if (!open) onClose(); }}>
     <Dialog.Portal container={fullscreen}>
-      <Dialog.Overlay className="fixed inset-0 z-[90] bg-black/40" />
-      <Dialog.Content aria-describedby={undefined} className="fixed inset-0 z-[91] m-auto flex h-fit max-h-[calc(100dvh-2rem)] w-[min(1040px,calc(100vw-2rem))] flex-col overflow-hidden rounded-2xl bg-white text-slate-900 shadow-xl">
+      <div aria-hidden className={`${TOUR_DIALOG_BACKDROP_CLASS} bg-black/40 lg:bg-black/40`} />
+      <Dialog.Content
+        aria-describedby={undefined}
+        onPointerDownOutside={preventDismissForRenoChrome}
+        onInteractOutside={preventDismissForRenoChrome}
+        onFocusOutside={preventDismissForRenoChrome}
+        className="fixed inset-0 z-[91] m-auto flex h-fit max-h-[calc(100dvh-2rem)] w-[min(1040px,calc(100vw-2rem))] flex-col overflow-hidden rounded-2xl bg-white text-slate-900 shadow-xl"
+      >
         <header className="flex shrink-0 items-center justify-between gap-2 border-b border-slate-200 px-5 py-2">
           <Dialog.Title className="text-lg font-semibold">{title}</Dialog.Title>
           <Dialog.Close aria-label={t("Tutup daftar unit")} className="flex size-11 items-center justify-center rounded-full hover:bg-slate-100 focus-visible:outline-2"><X className="size-5" /></Dialog.Close>

@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="id">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Reno Lottie Preview</title>
+    <style>
+      :root { color-scheme: light; }
+      body {
+        margin: 0;
+        min-height: 100dvh;
+        display: grid;
+        place-items: center;
+        font-family: "Segoe UI", system-ui, sans-serif;
+        background: radial-gradient(circle at 30% 20%, #fff5f6, #f3e4e7 55%, #1c0a0e);
+        color: #2a1418;
+      }
+      .row { display: flex; gap: 1.5rem; flex-wrap: wrap; justify-content: center; }
+      .card {
+        width: 160px;
+        padding: 1rem;
+        border-radius: 18px;
+        background: #fffaf8;
+        border: 1px solid #ead7db;
+        box-shadow: 0 14px 36px rgba(28, 10, 14, 0.22);
+        text-align: center;
+      }
+      .card h2 { margin: 0 0 0.75rem; font-size: 0.85rem; color: #d81435; letter-spacing: 0.04em; }
+      canvas { width: 96px; height: 96px; margin: 0 auto; display: block; }
+      @media (prefers-reduced-motion: reduce) {
+        .hint { display: block; }
+      }
+      .hint { display: none; font-size: 0.75rem; color: #8a6570; margin-top: 0.5rem; }
+    </style>
+  </head>
+  <body>
+    <div class="row">
+      <div class="card">
+        <h2>IDLE</h2>
+        <canvas id="idle"></canvas>
+      </div>
+      <div class="card">
+        <h2>THINKING</h2>
+        <canvas id="thinking"></canvas>
+      </div>
+      <div class="card">
+        <h2>TALKING</h2>
+        <canvas id="talking"></canvas>
+      </div>
+    </div>
+    <p class="hint">prefers-reduced-motion aktif — frame diam</p>
+    <script type="module">
+      import { DotLottie } from "https://cdn.jsdelivr.net/npm/@lottiefiles/dotlottie-web/+esm";
+
+      const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      const t = new URLSearchParams(location.search).get("t");
+
+      function mount(id, src) {
+        const canvas = document.getElementById(id);
+        const dl = new DotLottie({
+          canvas,
+          src,
+          loop: !reduce && t === null,
+          autoplay: !reduce && t === null,
+          renderConfig: { autoResize: true },
+        });
+        dl.addEventListener("load", () => {
+          if (t !== null) dl.setFrame(Number(t));
+          console.log(id, "totalFrames", dl.totalFrames);
+          window.__ready = true;
+        });
+      }
+
+      mount("idle", "./reno-idle.json");
+      mount("thinking", "./reno-thinking.json");
+      mount("talking", "./reno-talking.json");
+    </script>
+  </body>
+</html>

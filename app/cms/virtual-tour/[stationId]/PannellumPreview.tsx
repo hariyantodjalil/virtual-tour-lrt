@@ -108,6 +108,8 @@ export type PannellumPreviewHandle = {
 };
 
 type ViewfinderResponse = {
+  sceneId: string | null;
+  hidden: boolean;
   assets: MinimapAsset[];
   selectedLayerId: string | null;
   pointBySource: Record<string, MinimapPoint | null>;
@@ -259,7 +261,8 @@ export const PannellumPreview = forwardRef<PannellumPreviewHandle, Props>(functi
     },
   }));
 
-  const asset = viewfinder?.assets.find(item => item.layerId === viewfinder.selectedLayerId);
+  const activeViewfinder = viewfinder?.sceneId === sceneId ? viewfinder : null;
+  const asset = activeViewfinder?.assets.find(item => item.layerId === activeViewfinder.selectedLayerId);
   const point = asset ? viewfinder?.pointBySource[asset.sourceKey] : null;
   const minimap: StationMinimapData | undefined = asset
     ? { asset, positions: point ? { [sceneId]: point } : {} }
@@ -565,7 +568,7 @@ export const PannellumPreview = forwardRef<PannellumPreviewHandle, Props>(functi
         />
       )}
 
-      {minimapOpen && stationId && levelId && onMinimapOpenChange && !selectedSpace && !selectedAd && !infoPopup && (
+      {minimapOpen && stationId && levelId && onMinimapOpenChange && !activeViewfinder?.hidden && !selectedSpace && !selectedAd && !infoPopup && (
         <StationMinimap data={viewfinderError ? undefined : minimap} sceneId={sceneId}
           levelLabel={levelLabel} initialYaw={initialView?.yaw ?? 0} mapRef={minimapRef}
           unitMarkers={unitMarkers} positionClassName="right-3 top-12 max-h-[calc(100%-6rem)] w-[min(18rem,calc(100%-4rem))] md:w-[min(22rem,calc(100%-4rem))]"
@@ -577,7 +580,7 @@ export const PannellumPreview = forwardRef<PannellumPreviewHandle, Props>(functi
             const target = level && firstSceneIdInLevel(level);
             if (target) onSceneNavigateRef.current?.(target);
           }}
-          emptyMessage={viewfinderError ? "Gagal memuat denah stasiun." : !viewfinder ? "Memuat denah…" : undefined}
+          emptyMessage={viewfinderError ? "Gagal memuat denah stasiun." : !activeViewfinder ? "Memuat denah…" : undefined}
           onClose={() => onMinimapOpenChange(false)} />
       )}
 

@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import localFont from "next/font/local";
 import PublicContactFab from "@/components/PublicContactFab";
+import RenoAssistantProvider from "@/components/commercial/RenoAssistantProvider";
 import { CommercialProfileProvider } from "@/components/commercial/CommercialProfileProvider";
 import { AppToastProvider } from "@/components/ui/toast";
 import "./globals.css";
@@ -34,8 +35,10 @@ export default function RootLayout({
       <body className="flex min-h-full flex-col font-body">
         <AppToastProvider>
           <CommercialProfileProvider>
-            {children}
-            <PublicContactFab />
+            <RenoAssistantProvider>
+              {children}
+              <PublicContactFab />
+            </RenoAssistantProvider>
           </CommercialProfileProvider>
         </AppToastProvider>
       </body>
