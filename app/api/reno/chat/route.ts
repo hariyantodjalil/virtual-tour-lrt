@@ -6,13 +6,13 @@ import {
   streamText,
   type ModelMessage,
 } from "ai";
-import { createOpenAI } from "@ai-sdk/openai";
 import { NextRequest, NextResponse } from "next/server";
 import { requireRole, type UserRole } from "@/lib/auth";
 import { parseJsonRequest } from "@/lib/api-validation";
 import { consumeRateLimit, rateLimitHeaders } from "@/lib/rate-limit";
 import { renoInstructionsWithContext } from "@/lib/reno-explain";
 import { getRenoCatalogContext } from "@/lib/reno-catalog.server";
+import { resolveRenoChatModel } from "@/lib/reno-chat-model";
 import { redactRenoText, renoChatRequestSchema } from "@/lib/reno-request";
 import { consumeAiProviderBudget, consumeRenoQuota } from "@/lib/ai-usage-budget.server";
 import {
@@ -25,7 +25,6 @@ import {
 } from "@/lib/reno-guard";
 import { isRenoHybridSafeChipId, resolveRenoHybridReply } from "@/lib/reno-hybrid";
 import { renoChatTools } from "@/lib/reno-tools";
-import { defaultModelForTier, resolveOllamaModel, resolveOpenRouterModel } from "@/lib/smart-match-models";
 
 export const maxDuration = 30;
 
@@ -34,46 +33,6 @@ const privateHeaders = { "Cache-Control": "private, no-store" };
 
 /** ~5 turn terakhir — hemat TTFT tanpa memotong konteks chip naratif. */
 const RENO_CHAT_HISTORY_LIMIT = 10;
-
-function openRouterClient(apiKey: string) {
-  return createOpenAI({
-    apiKey,
-    baseURL: "https://openrouter.ai/api/v1",
-    name: "openrouter",
-  });
-}
-
-function ollamaClient(apiKey: string) {
-  return createOpenAI({
-    apiKey,
-    baseURL: "https://ollama.com/v1",
-    name: "ollama",
-  });
-}
-
-function resolveChatModel() {
-  const openRouterKey = process.env.OPEN_ROUTER_API_KEY?.trim();
-  if (openRouterKey) {
-    const modelId = resolveOpenRouterModel("google/gemini-3.1-flash-lite", undefined, "chat");
-    return {
-      model: openRouterClient(openRouterKey).chat(modelId),
-      modelId,
-      provider: "openrouter" as const,
-    };
-  }
-
-  const ollamaKey = process.env.OLLAMA_API_KEY?.trim();
-  if (ollamaKey) {
-    const modelId = resolveOllamaModel(undefined) || defaultModelForTier("ollama", "low");
-    return {
-      model: ollamaClient(ollamaKey).chat(modelId),
-      modelId,
-      provider: "ollama" as const,
-    };
-  }
-
-  return null;
-}
 
 function renoTextResponse(text: string) {
   const id = generateId();
@@ -156,7 +115,9 @@ export async function POST(request: NextRequest) {
       if (hybrid) return renoTextResponse(hybrid.text);
     }
 
-    const chatModel = resolveChatModel();
+    // Cascade chat: MiMo → Gemma (Ollama) → Gemini Flash Lite (OpenRouter).
+    // Smart Match ranking decisions tetap Jev di lib/smart-match-ai.ts.
+    const chatModel = await resolveRenoChatModel();
     if (!chatModel) {
       return NextResponse.json({ error: "RENO_UNAVAILABLE" }, { status: 503, headers: privateHeaders });
     }

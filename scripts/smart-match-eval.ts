@@ -20,22 +20,30 @@ function fixtureUnits(): MatchResult[] {
   return [
     {
       id: "1", code: "JTM-CON-PAD-F-002", name: "Kios A", type: "KIOS", area: 4,
-      monthlyRent: null, location: "Concourse Paid", match: "declared",
+      monthlyRent: null, location: "Concourse Paid",
+      preferredUses: ["F&B"], description: null, powerSupply: null, waterAccess: false,
+      match: "declared",
       station: { slug: "jatimulya", name: "Jatimulya" },
     },
     {
       id: "2", code: "BEK-CON-UNP-F-008", name: "ATM Corner", type: "ATM", area: 1.6,
-      monthlyRent: 2_500_000, location: "Concourse Unpaid", match: "declared",
+      monthlyRent: 2_500_000, location: "Concourse Unpaid",
+      preferredUses: ["ATM"], description: null, powerSupply: "900 VA", waterAccess: false,
+      match: "declared",
       station: { slug: "bekasi-barat", name: "Bekasi Barat" },
     },
     {
       id: "3", code: "CK1-CON-PAD-F-002", name: "Kios B", type: "KIOS", area: 12,
-      monthlyRent: 5_000_000, location: "Concourse Paid", match: "declared",
+      monthlyRent: 5_000_000, location: "Concourse Paid",
+      preferredUses: ["Retail"], description: null, powerSupply: "2200 VA", waterAccess: true,
+      match: "declared",
       station: { slug: "cikunir-1", name: "Cikunir 1" },
     },
     {
       id: "4", code: "CWG-CON-UNP-F-002", name: "Kios C", type: "KIOS", area: 44.1,
-      monthlyRent: null, location: "Concourse Unpaid", match: "review",
+      monthlyRent: null, location: "Concourse Unpaid",
+      preferredUses: [], description: null, powerSupply: null, waterAccess: false,
+      match: "review",
       station: { slug: "cawang", name: "Cawang" },
     },
   ];

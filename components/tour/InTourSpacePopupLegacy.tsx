@@ -85,6 +85,7 @@ type CommercialSpace = {
   description: string | null;
   panoramaUrl?: string | null;
   tenantBrand?: string | null;
+  tenantLogoUrl?: string | null;
 };
 
 const TYPE_LABELS: Record<string, string> = {

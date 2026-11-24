@@ -87,9 +87,13 @@ export function renoHybridRentCopy(
       ? "No recommendation data yet. Run Smart Match first."
       : "Belum ada data rekomendasi. Coba Smart Match dulu ya.";
   }
-  const lines = context.matches.map((unit) => (
-    `• ${unit.code}: ${unit.area} m² · ${formatRent(unit.monthlyRent, language)}`
-  ));
+  const lines = context.matches.map((unit) => {
+    const uses = unit.preferredUses?.filter(Boolean).slice(0, 3) ?? [];
+    const useLabel = uses.length
+      ? (language === "en" ? ` · for ${uses.join(", ")}` : ` · peruntukan ${uses.join(", ")}`)
+      : "";
+    return `• ${unit.code}: ${unit.area} m² · ${formatRent(unit.monthlyRent, language)}${useLabel}`;
+  });
   const title = language === "en"
     ? "Area & rent from Smart Match data:"
     : "Luas & sewa dari data Smart Match:";

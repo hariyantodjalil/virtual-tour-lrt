@@ -33,7 +33,9 @@ test("Reno preserves business context while redacting common identifiers", () =>
 test("an explicit unit lookup cannot fall back to a different recommendation", () => {
   const first = {
     id: "first", code: "CWG-01", name: "Unit 1", type: "KIOS",
-    area: 4, monthlyRent: null, location: "Concourse", match: "any" as const,
+    area: 4, monthlyRent: null, location: "Concourse",
+    preferredUses: ["F&B"], description: null, powerSupply: null, waterAccess: false,
+    match: "any" as const,
     station: { slug: "cawang", name: "Cawang" },
   };
   const context = { matches: [first] };

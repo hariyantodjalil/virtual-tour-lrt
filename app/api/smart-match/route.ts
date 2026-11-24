@@ -81,12 +81,12 @@ export async function POST(request: NextRequest) {
       },
       ...(Object.keys(areaFilter).length > 0 ? { area: areaFilter } : {}),
       ...(input.maxRent !== undefined ? { monthlyRent: { gt: 0, lte: input.maxRent } } : {}),
-      ...(input.needsWater ? { waterAccess: true } : {}),
-      ...(criteria.needsAc ? { airConditioning: true } : {}),
+      // Soft utilities: air/AC tidak hard-filter di Prisma — rankMatchUnits yang boost.
     },
     select: {
       id: true, code: true, name: true, type: true, area: true, monthlyRent: true,
-      location: true, panoramaUrl: true, preferredUses: true, powerSupply: true, waterAccess: true,
+      location: true, panoramaUrl: true, preferredUses: true, description: true,
+      powerSupply: true, waterAccess: true,
       floor: true, nearestExit: true, nearbyFacilities: true, airConditioning: true,
       concourseSlot: { select: { access: true } }, station: { select: { slug: true, name: true } },
     },

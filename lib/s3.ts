@@ -4,6 +4,7 @@ import {
   DeleteObjectCommand,
   GetObjectCommand,
 } from "@aws-sdk/client-s3";
+import { isPublicAssetKey, registerAssetAlias } from "./s3-alias";
 
 export type S3AssetType =
   | "panoramas"       // virtual-tour/panoramas/{station-slug}/
@@ -132,6 +133,9 @@ export async function uploadToS3(
       Metadata: metadata,
     })
   );
+
+  // Alias pendek langsung tersedia tanpa menunggu index S3 ter-refresh.
+  if (isPublicAssetKey(key)) registerAssetAlias(key);
 
   return {
     url: `${process.env.S3_ENDPOINT}/${bucket}/${key}`,

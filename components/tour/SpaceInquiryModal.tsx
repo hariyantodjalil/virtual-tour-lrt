@@ -2,7 +2,6 @@
 
 import { useTourLanguage } from "@/components/tour/TourLanguageProvider";
 import { useCallback, useEffect, useRef, useState, type ComponentProps, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
-import Image from "next/image";
 import * as Dialog from "@radix-ui/react-dialog";
 import {
   ArrowRight,
@@ -29,7 +28,7 @@ import { cn, getWhatsAppUrl } from "@/lib/utils";
 import { resolveSheetSwipe } from "@/lib/sheet-gesture";
 import { preventDismissForRenoChrome, TOUR_DIALOG_BACKDROP_CLASS } from "@/lib/reno-chrome";
 import { FAVORITES_UPDATED_EVENT, isFavoriteSpace, toggleFavoriteSpace } from "@/lib/favorite-spaces";
-import { resolvePublicAssetUrl, shouldUnoptimizeImage } from "@/lib/s3-utils";
+import { resolvePublicAssetUrl } from "@/lib/s3-utils";
 
 export type SpaceInquiryModalProps = ComponentProps<typeof InTourSpacePopupLegacy> & { onExplore?: () => void };
 
@@ -82,6 +81,7 @@ export default function SpaceInquiryModal({
   const [stage, setStage] = useState<SpaceInquiryStage>("details");
   const [expanded, setExpanded] = useState(false);
   const [closing, setClosing] = useState(false);
+  const [photoIndex, setPhotoIndex] = useState(0);
   const sheetRef = useRef<HTMLDivElement>(null);
   const backdropRef = useRef<HTMLDivElement>(null);
   const gestureRef = useRef<{
@@ -115,8 +115,12 @@ export default function SpaceInquiryModal({
   const canApply = space.status === "TERSEDIA";
   const tenant = space.status === "TERISI" ? space.tenantBrand?.trim() : null;
   const unitName = content(space.displayName?.trim() || tenant || space.name.trim() || space.code);
-  const imageSrc = space.panoramaUrl?.trim()
-    ? resolvePublicAssetUrl(space.panoramaUrl.trim())
+  const photoCandidates = [
+    space.panoramaUrl?.trim(),
+    (space as { tenantLogoUrl?: string | null }).tenantLogoUrl?.trim(),
+  ].filter((value): value is string => Boolean(value));
+  const imageSrc = photoCandidates[photoIndex]
+    ? resolvePublicAssetUrl(photoCandidates[photoIndex])
     : null;
   const waUrl = getWhatsAppUrl(
     phone,
@@ -129,6 +133,9 @@ export default function SpaceInquiryModal({
         ? "border-red-200 bg-red-50 text-red-800"
         : "border-slate-200 bg-slate-50 text-slate-700";
 
+  useEffect(() => {
+    setPhotoIndex(0);
+  }, [space.id]);
   useEffect(() => {
     void fetch("/api/analytics", {
       method: "POST",
@@ -392,13 +399,17 @@ export default function SpaceInquiryModal({
       </div>
       <div className="relative mt-2 aspect-[4/3] overflow-hidden rounded-2xl bg-slate-100">
         {imageSrc ? (
-          <Image
+          // Native img: Next/Image + CORP proxy kadang gagal render di modal detail.
+          // eslint-disable-next-line @next/next/no-img-element
+          <img
+            key={imageSrc}
             src={imageSrc}
             alt={unitName}
-            fill
-            className="object-cover"
-            sizes="(max-width: 1023px) 100vw, 520px"
-            unoptimized={shouldUnoptimizeImage(imageSrc)}
+            className="absolute inset-0 size-full object-cover"
+            onError={() => {
+              if (photoIndex + 1 < photoCandidates.length) setPhotoIndex(photoIndex + 1);
+              else setPhotoIndex(photoCandidates.length);
+            }}
           />
         ) : (
           <div className="flex h-full items-center justify-center text-slate-400">

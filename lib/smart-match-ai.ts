@@ -190,8 +190,9 @@ async function tryOpenRouterRank(
 
 /**
  * Cascade (setelah hard filter inventori):
- * - mode decisions: OpenRouter Jev → Ollama chat → inventori
- * - mode chat: Ollama chat → OpenRouter chat → inventori
+ * - mode decisions (default prod): OpenRouter Jev Decisions → Ollama chat → inventori
+ * - mode chat (lab lokal): Ollama chat → OpenRouter chat → inventori
+ * Reno chat cascade (MiMo→Gemma→Flash) terpisah di lib/reno-chat-model.ts.
  */
 export async function rerankMatchUnits(
   candidates: MatchResult[],

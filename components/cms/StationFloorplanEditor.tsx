@@ -346,7 +346,9 @@ export default function StationFloorplanEditor({ stationId, open, onClose, embed
                       const label = markerLabel(pin);
                       const slot = "slotId" in pin ? slots.find(item => item.id === pin.slotId) : undefined;
                       const space = spaces.find(item => item.id === ("spaceId" in pin ? pin.spaceId : slot?.spaceId));
-                      const logo = pin.kind === "tenant" ? space?.tenantLogoUrl : null;
+                      const logo = (pin.kind === "tenant" || pin.kind === "space")
+                        ? space?.tenantLogoUrl
+                        : null;
                       const shortCode = slot ? `${slot.access === "PAD" ? "P" : "U"}${String(slot.sequence).padStart(2, "0")}` : null;
                       return <button key={pin.id} type="button" title={label} aria-label={label} aria-pressed={selectedId === pin.id} disabled={Boolean(busy)}
                         className="absolute z-[1] size-11 -translate-x-1/2 -translate-y-1/2 touch-none cursor-grab select-none rounded-lg focus-visible:z-10 focus-visible:outline-2 focus-visible:outline-[#D81435] aria-pressed:z-10 active:cursor-grabbing"

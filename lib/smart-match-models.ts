@@ -41,13 +41,14 @@ export const OPENROUTER_DECISIONS_MODELS: SmartMatchModelOption[] = [
 export const OPENROUTER_MATCH_MODELS = OPENROUTER_CHAT_MODELS;
 
 export const OLLAMA_MATCH_MODELS: SmartMatchModelOption[] = [
+  { id: "mimo-v2.6-flash", label: "MiMo V2.6 Flash", tier: "low", note: "Reno primary · Xiaomi MoE" },
   { id: "gemma3:4b", label: "Gemma 3 4B", tier: "low", note: "Ringan" },
   { id: "llama3.2:3b", label: "Llama 3.2 3B", tier: "low" },
   { id: "qwen2.5:3b", label: "Qwen 2.5 3B", tier: "low" },
   { id: "gemma3:12b", label: "Gemma 3 12B", tier: "medium" },
   { id: "llama3.1:8b", label: "Llama 3.1 8B", tier: "medium" },
   { id: "qwen2.5:14b", label: "Qwen 2.5 14B", tier: "medium" },
-  { id: "gemma4:31b", label: "Gemma 4 31B", tier: "high", note: "Default env" },
+  { id: "gemma4:31b", label: "Gemma 4 31B", tier: "high", note: "Reno / Smart Match Ollama fallback" },
   { id: "qwen2.5:32b", label: "Qwen 2.5 32B", tier: "high" },
   { id: "llama3.3:70b", label: "Llama 3.3 70B", tier: "high" },
 ];

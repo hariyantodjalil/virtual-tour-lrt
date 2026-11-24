@@ -261,8 +261,7 @@ export default function FloorPlanMap({
           const icon = <IsometricFloorplanMarker kind={floorplanMarkerKind(asset.kind, linkedSpace?.type)}
             rotation={asset.rotation} scale={asset.scale} available={linkedSpace?.status === "TERSEDIA"}
             emphasized={highlighted} pulse={highlighted} slotCode={slotCode}
-            className={mobile ? "size-8" : undefined}
-            logoUrl={asset.kind === "tenant" ? space?.tenantLogoUrl : undefined} />;
+            className={mobile ? "size-8" : undefined} />;
           const position = { left: `${asset.x / activeLayer.width * 100}%`, top: `${asset.y / activeLayer.height * 100}%` };
           const className = "absolute grid size-11 -translate-x-1/2 -translate-y-1/2 place-items-center rounded-lg";
           return space || slot ? <button key={asset.id} type="button" title={label}

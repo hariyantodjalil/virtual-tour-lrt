@@ -136,7 +136,8 @@ export async function GET(
           ? "public, max-age=31536000, immutable"
           : "private, no-store",
         "X-Content-Type-Options": "nosniff",
-        "Cross-Origin-Resource-Policy": "same-origin",
+        // Public assets may render inside device-preview iframes / embeds.
+        "Cross-Origin-Resource-Policy": isPublic ? "cross-origin" : "same-origin",
       });
       if (typeof s3Response.ContentLength === "number") {
         headers.set("Content-Length", String(s3Response.ContentLength));

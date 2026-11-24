@@ -21,6 +21,8 @@ const matchUnitSchema = z.object({
   floor: z.string().max(64).optional(),
   nearestExit: z.string().max(120).nullable().optional(),
   nearbyFacilities: z.array(z.string().max(80)).max(12).optional(),
+  preferredUses: z.array(z.string().max(80)).max(12).optional(),
+  description: z.string().max(800).nullable().optional(),
   powerSupply: z.string().max(80).nullable().optional(),
   waterAccess: z.boolean().optional(),
   airConditioning: z.boolean().optional(),
@@ -61,6 +63,11 @@ export const renoUnitFocusSchema = z.object({
   floor: z.string().max(64).optional(),
   nearestExit: z.string().max(120).nullable().optional(),
   nearbyFacilities: z.array(z.string().max(80)).max(12).optional(),
+  preferredUses: z.array(z.string().max(80)).max(12).optional(),
+  description: z.string().max(800).nullable().optional(),
+  powerSupply: z.string().max(80).nullable().optional(),
+  waterAccess: z.boolean().optional(),
+  airConditioning: z.boolean().optional(),
   station: matchStationSchema,
 }).strict();
 
@@ -107,6 +114,10 @@ function slimMatch(unit: MatchResult) {
     floor: unit.floor,
     nearestExit: unit.nearestExit ?? null,
     nearbyFacilities: unit.nearbyFacilities?.slice(0, 8) ?? [],
+    preferredUses: unit.preferredUses?.slice(0, 8) ?? [],
+    description: unit.description?.trim()
+      ? unit.description.trim().slice(0, 800)
+      : null,
     powerSupply: unit.powerSupply ?? null,
     waterAccess: unit.waterAccess,
     airConditioning: unit.airConditioning,
@@ -154,7 +165,8 @@ export function buildRenoContextPrompt(context: RenoMatchContext, language: Tour
       "SMART MATCH DATA (facts only — do not invent):",
       payload,
       "",
-      "Task: explain the results above for a prospective commercial tenant. Lead with the top unit; mention station/code/area/rent when present.",
+      "Task: explain the results above for a prospective commercial tenant. Lead with the top unit; mention station/code/area/rent/preferredUses when present.",
+      "Null/empty fields mean not recorded in inventory — say so; never invent rent, exits, facilities, or intended uses.",
       "Remember the full ranked list for this session. If the user asks about the 2nd/3rd recommendation (or another code in the list), answer from that same data — do not pretend you only know the first unit.",
       "Never mention internal ranking engines, model names, providers, or pipeline method labels.",
     ].join("\n");
@@ -163,7 +175,8 @@ export function buildRenoContextPrompt(context: RenoMatchContext, language: Tour
     "DATA SMART MATCH (fakta saja, jangan menambah):",
     payload,
     "",
-    "Tugas: jelaskan hasil di atas untuk mitra calon penyewa. Fokus unit teratas dulu, sebut stasiun/kode/luas/sewa bila ada.",
+    "Tugas: jelaskan hasil di atas untuk mitra calon penyewa. Fokus unit teratas dulu, sebut stasiun/kode/luas/sewa/peruntukan (preferredUses) bila ada.",
+    "Field null/kosong = belum tercatat di inventori — akui keterbatasan, jangan mengarang harga, exit, fasilitas, atau peruntukan.",
     "Ingat seluruh daftar ranking di sesi ini. Jika mitra tanya rekomendasi ke-2/ke-3 (atau kode lain di daftar), jawab dari data yang sama — jangan seolah hanya tahu unit pertama.",
     "Jangan sebut mesin ranking internal, nama model, provider, atau label method pipeline.",
   ].join("\n");

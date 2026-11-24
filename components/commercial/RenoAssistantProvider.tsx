@@ -19,6 +19,10 @@ import {
   type RenoUnitExplainInput,
 } from "@/lib/reno-explain";
 import {
+  fetchRenoCatalogContext,
+  mergeRenoMatchContext,
+} from "@/lib/reno-context-client";
+import {
   resolveMatchUnit,
   type RenoMatchUnit,
   type ShowRecommendedUnitInput,
@@ -89,6 +93,7 @@ export default function RenoAssistantProvider({ children }: { children: ReactNod
   const explainSeq = useRef(0);
   const tourShowUnitRef = useRef<RenoTourShowUnitHandler | null>(null);
   const matchContextRef = useRef(matchContext);
+  const contextRefreshSeq = useRef(0);
   useEffect(() => {
     matchContextRef.current = matchContext;
   }, [matchContext]);
@@ -117,10 +122,23 @@ export default function RenoAssistantProvider({ children }: { children: ReactNod
   }, []);
 
   const openWithExplanation = useCallback((input: RenoExplainInput) => {
-    setMatchContext(toRenoMatchContext(input));
+    const local = toRenoMatchContext(input);
+    setMatchContext(local);
     setUnitFocus(null);
     setSmartMatchActive(true);
     bumpExplain("match");
+
+    // Refresh fakta unit (preferredUses/description/utilitas) dari API khusus Reno.
+    const refreshId = ++contextRefreshSeq.current;
+    const matchIds = local.matches.map((unit) => unit.id);
+    void fetchRenoCatalogContext({ matchIds })
+      .then((fresh) => {
+        if (refreshId !== contextRefreshSeq.current || !fresh?.matchContext) return;
+        setMatchContext(mergeRenoMatchContext(local, fresh.matchContext));
+      })
+      .catch(() => {
+        // Tetap pakai konteks Smart Match lokal bila refresh gagal.
+      });
   }, [bumpExplain]);
 
   const explainFocusedUnit = useCallback((input: RenoUnitExplainInput) => {
@@ -164,6 +182,11 @@ export default function RenoAssistantProvider({ children }: { children: ReactNod
       floor: unit.floor,
       nearestExit: unit.nearestExit,
       nearbyFacilities: unit.nearbyFacilities,
+      preferredUses: unit.preferredUses,
+      description: unit.description,
+      powerSupply: unit.powerSupply,
+      waterAccess: unit.waterAccess,
+      airConditioning: unit.airConditioning,
       station: unit.station,
     });
 

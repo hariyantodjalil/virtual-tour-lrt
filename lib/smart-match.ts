@@ -68,6 +68,7 @@ export type MatchUnit = {
   location: string;
   panoramaUrl?: string | null;
   preferredUses: string[];
+  description?: string | null;
   powerSupply: string | null;
   waterAccess: boolean;
   airConditioning?: boolean;
@@ -78,8 +79,8 @@ export type MatchUnit = {
   station: { slug: string; name: string };
 };
 
-export type MatchResult = Omit<MatchUnit, "preferredUses" | "concourseSlot" | "powerSupply" | "waterAccess">
-  & Partial<Pick<MatchUnit, "powerSupply" | "waterAccess">> & {
+/** Hasil ranking — preferredUses/description ikut agar Reno bisa jelaskan peruntukan. */
+export type MatchResult = Omit<MatchUnit, "concourseSlot"> & {
   match: "declared" | "type" | "review" | "any";
 };
 
@@ -118,12 +119,18 @@ export function rankMatchUnits(units: MatchUnit[], input: SmartMatchInput, crite
         : input.categories.filter((category): category is MatchPurposeCategory => category !== "flexible")
   );
 
-  return units.flatMap(({ preferredUses, monthlyRent, concourseSlot, ...stored }): MatchResult[] => {
-    const unit = { ...stored, monthlyRent: monthlyRent !== null && monthlyRent > 0 ? monthlyRent : null };
+  return units.flatMap(({ preferredUses, monthlyRent, concourseSlot, description, ...stored }): MatchResult[] => {
+    const unit = {
+      ...stored,
+      preferredUses,
+      description: description ?? null,
+      monthlyRent: monthlyRent !== null && monthlyRent > 0 ? monthlyRent : null,
+    };
     if (selectedStations.length && !selectedStations.includes(unit.station.slug)) return [];
     if (criteria?.maxArea !== undefined && unit.area > criteria.maxArea) return [];
     if (criteria?.minRent !== undefined && (unit.monthlyRent === null || unit.monthlyRent < criteria.minRent)) return [];
-    if (criteria?.needsAc && !unit.airConditioning) return [];
+    // Soft utilities: jangan hard-drop unit hanya karena flag AC/air kosong di master data.
+    // Hard drop listrik hanya bila ada requirement numerik DAN daya tercatat tapi tidak cukup.
     if (input.minArea !== undefined && !(unit.area >= input.minArea)) return [];
     if (input.maxRent !== undefined && (unit.monthlyRent === null || unit.monthlyRent > input.maxRent)) return [];
     const location = unit.location.trim().toLowerCase();
@@ -131,12 +138,14 @@ export function rankMatchUnits(units: MatchUnit[], input: SmartMatchInput, crite
     const codedAccess = concourseSlot?.access;
     const access = codedAccess && locationAccess && codedAccess !== locationAccess ? undefined : codedAccess ?? locationAccess;
     if (input.zone && access !== input.zone) return [];
-    if (input.needsPower) {
+    if (input.needsPower && criteria?.minimumPower) {
       const availablePower = powerCapacity(unit.powerSupply);
-      const required = criteria?.minimumPower;
-      if (!availablePower || (required && (availablePower.unit !== required.unit || availablePower.amount < required.amount))) return [];
+      const required = criteria.minimumPower;
+      if (
+        availablePower
+        && (availablePower.unit !== required.unit || availablePower.amount < required.amount)
+      ) return [];
     }
-    if (input.needsWater && !unit.waterAccess) return [];
 
     if (purposeCategories.length === 0) return [{ ...unit, match: "any" }];
 
@@ -146,9 +155,19 @@ export function rankMatchUnits(units: MatchUnit[], input: SmartMatchInput, crite
     if (!hits.length) return [];
     hits.sort((a, b) => rank[a] - rank[b]);
     return [{ ...unit, match: hits[0] }];
-  }).sort((a, b) => rank[a.match] - rank[b.match]
-    || (input.minArea !== undefined ? a.area - b.area : 0)
-    || Number(b.monthlyRent !== null) - Number(a.monthlyRent !== null)
-    || a.station.slug.localeCompare(b.station.slug)
-    || a.code.localeCompare(b.code));
+  }).sort((a, b) => {
+    const needsWater = Boolean(input.needsWater || criteria?.needsWater);
+    const needsPower = Boolean(input.needsPower || criteria?.needsPower);
+    const needsAc = Boolean(criteria?.needsAc);
+    return rank[a.match] - rank[b.match]
+      || (needsWater ? Number(b.waterAccess) - Number(a.waterAccess) : 0)
+      || (needsAc ? Number(Boolean(b.airConditioning)) - Number(Boolean(a.airConditioning)) : 0)
+      || (needsPower
+        ? Number(Boolean(powerCapacity(b.powerSupply))) - Number(Boolean(powerCapacity(a.powerSupply)))
+        : 0)
+      || (input.minArea !== undefined ? a.area - b.area : 0)
+      || Number(b.monthlyRent !== null) - Number(a.monthlyRent !== null)
+      || a.station.slug.localeCompare(b.station.slug)
+      || a.code.localeCompare(b.code);
+  });
 }
